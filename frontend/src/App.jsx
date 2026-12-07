@@ -15,6 +15,8 @@ const Category = lazy(() => import("./pages/Category"));
 const Article = lazy(() => import("./pages/Article"));
 const AiAssistant = lazy(() => import("./pages/AiAssistant"));
 const PowerBI = lazy(() => import("./pages/PowerBI"));
+const PcpEb = lazy(() => import("./pages/PcpEb"));
+const PcpOrders = lazy(() => import("./pages/PcpOrders"));
 const ProductionPlanning = lazy(() => import("./pages/ProductionPlanning"));
 const NewProductionPlanning = lazy(() => import("./pages/NewProductionPlanning"));
 const StockCounts = lazy(() => import("./pages/StockCounts"));
@@ -64,6 +66,14 @@ function AppRoutes() {
         <Route path="/artigo/:slug" element={<ProtectedRoute><Article /></ProtectedRoute>} />
         <Route path="/assistente" element={<ProtectedRoute><AiAssistant /></ProtectedRoute>} />
         <Route path="/power-bi" element={<ProtectedRoute><PowerBI /></ProtectedRoute>} />
+        <Route
+          path="/pcp-eb"
+          element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpEb /></ProtectedRoute>}
+        />
+        <Route
+          path="/pcp-eb/ordens"
+          element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpOrders /></ProtectedRoute>}
+        />
         <Route
           path="/planejamento-producao"
           element={<ProtectedRoute roles={["admin", "production_manager"]}><ProductionPlanning /></ProtectedRoute>}
@@ -136,6 +146,17 @@ function App() {
   const location = useLocation();
   const isLoginPage = location.pathname === "/login" || location.pathname === "/admin/login";
   const isFullPage = ["/assistente", "/power-bi", "/ranking-bolao"].includes(location.pathname);
+  const isWidePage = location.pathname.startsWith("/pcp-eb");
+  const contentClassName = [
+    "app-shell__content",
+    isFullPage ? "app-shell__content--full" : "",
+    isWidePage ? "app-shell__content--wide" : "",
+  ].filter(Boolean).join(" ");
+  const innerClassName = [
+    "app-shell__inner",
+    isFullPage ? "app-shell__inner--full" : "",
+    isWidePage ? "app-shell__inner--wide" : "",
+  ].filter(Boolean).join(" ");
 
   const content = isLoginPage ? (
       <>
@@ -146,8 +167,8 @@ function App() {
     <>
       <div className="app-shell">
         <Sidebar />
-        <main className={`app-shell__content ${isFullPage ? "app-shell__content--full" : ""}`}>
-          <div className={`app-shell__inner ${isFullPage ? "app-shell__inner--full" : ""}`}>
+        <main className={contentClassName}>
+          <div className={innerClassName}>
             <AppRoutes />
           </div>
         </main>

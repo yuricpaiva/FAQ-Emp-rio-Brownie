@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, BookOpen, CalendarCheck2, CalendarDays, CalendarRange, ChevronDown, ClipboardCheck, FileText, Home, LayoutDashboard, LogOut, Menu, MessageSquareWarning, PackageCheck, PanelLeftClose, PanelLeftOpen, Settings, ShoppingCart, Trophy, Wrench } from "lucide-react";
+import { BarChart3, BookOpen, CalendarCheck2, CalendarDays, CalendarRange, ChevronDown, ClipboardCheck, Factory, FileText, Home, LayoutDashboard, LogOut, Menu, MessageSquareWarning, PackageCheck, PanelLeftClose, PanelLeftOpen, Settings, ShoppingCart, Trophy, Wrench } from "lucide-react";
 import api from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getCategoryIcon } from "../constants/categoryIcons";
@@ -16,7 +16,7 @@ function initialSectionState(pathname) {
   return {
     agenda: pathname.startsWith("/eventos") || pathname.startsWith("/reservas"),
     knowledge: pathname.startsWith("/categoria") || pathname.startsWith("/artigo"),
-    operations: ["/planejamento-producao", "/contagem-estoque", "/forms", "/compras", "/sac", "/reservas-mesas"].some((path) => pathname.startsWith(path)),
+    operations: ["/pcp-eb", "/planejamento-producao", "/contagem-estoque", "/forms", "/compras", "/sac", "/reservas-mesas"].some((path) => pathname.startsWith(path)),
     management: pathname.startsWith("/power-bi") || pathname.startsWith("/ranking-bolao") || pathname.startsWith("/admin"),
   };
 }
@@ -153,7 +153,7 @@ function Sidebar() {
   const isPowerBiRoute = location.pathname === "/power-bi";
   const isCollapsed = !isMobile && (desktopCollapseOverride ?? isPowerBiRoute);
   const sidebarClasses = ["sidebar", isMobile ? "sidebar--mobile" : "", isMobile && navigationOpen ? "sidebar--mobile-open" : "", isCollapsed ? "sidebar--collapsed" : ""].filter(Boolean).join(" ");
-  const operationActive = ["/planejamento-producao", "/contagem-estoque", "/forms", "/compras", "/sac", "/reservas-mesas"].some((path) => location.pathname.startsWith(path));
+  const operationActive = ["/pcp-eb", "/planejamento-producao", "/contagem-estoque", "/forms", "/compras", "/sac", "/reservas-mesas"].some((path) => location.pathname.startsWith(path));
   const managementVisible = powerBiAccess || poolEnabled || hasRole(["creator", "admin"]);
 
   const handleSidebarToggle = () => setDesktopCollapseOverride(!isCollapsed);
@@ -205,6 +205,7 @@ function Sidebar() {
           {sectionMenu("knowledge", <>{categories.map((category) => <NavLink key={category.id} to={`/categoria/${category.slug}`} className="sidebar__submenu-link" onClick={closeNavigation}><img src={getCategoryIcon(category.iconKey)} alt="" className="sidebar__category-icon" /><span>{category.name}</span></NavLink>)}{!categories.length && <span className="sidebar__submenu-empty">Nenhuma categoria disponível</span>}</>)}
           {sectionButton("operations", "Operações", Wrench, operationActive)}
           {sectionMenu("operations", <>
+            {hasRole(["admin", "production_manager"]) && <NavLink to="/pcp-eb" className="sidebar__submenu-link" onClick={closeNavigation}><Factory size={15} aria-hidden="true" /><span>PCP EB</span></NavLink>}
             {hasRole(["admin", "production_manager"]) && <NavLink to="/planejamento-producao" className="sidebar__submenu-link" onClick={closeNavigation}><ClipboardCheck size={15} aria-hidden="true" /><span>Planejamento</span></NavLink>}
             {hasRole(["store", "admin", "production_manager"]) && <NavLink to="/contagem-estoque" className="sidebar__submenu-link" onClick={closeNavigation}><PackageCheck size={15} aria-hidden="true" /><span>Contagem de estoque</span></NavLink>}
             {formsAccess && <><NavLink to="/forms/preenchimentos" className="sidebar__submenu-link" onClick={closeNavigation}><FileText size={15} aria-hidden="true" /><span>Preenchimentos</span></NavLink>{hasRole(["admin"]) && <NavLink to="/forms/modelos" className="sidebar__submenu-link" onClick={closeNavigation}><FileText size={15} aria-hidden="true" /><span>Modelos de formulário</span></NavLink>}</>}
