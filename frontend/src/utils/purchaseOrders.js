@@ -91,7 +91,7 @@ export function validatePurchaseDraft({ supplier, items = [], additions = [], pa
   if (!items.length) errors.items = "Adicione pelo menos um produto.";
   items.forEach((item, index) => {
     if (item.productSource === "MANUAL" && !item.description?.trim()) errors[`item-${index}-description`] = "Informe a descrição do produto avulso.";
-    if (item.productSource === "MANUAL" && !item.supplierUnit?.label?.trim()) errors[`item-${index}-unit`] = "Informe a unidade do produto avulso.";
+    if (!item.supplierUnit?.label?.trim()) errors[`item-${index}-unit`] = item.productSource === "MANUAL" ? "Informe a unidade do produto avulso." : "Informe a unidade do fornecedor.";
     if (!normalizeDecimal(item.quantity) || Number(item.quantity) <= 0) errors[`item-${index}-quantity`] = "Informe uma quantidade maior que zero.";
     if (!Number.isInteger(item.unitPriceCents) || item.unitPriceCents <= 0) errors[`item-${index}-price`] = "Informe um valor maior que zero.";
   });

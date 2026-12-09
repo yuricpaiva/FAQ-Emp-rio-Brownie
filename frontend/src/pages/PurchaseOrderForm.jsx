@@ -7,7 +7,7 @@ import { createPurchaseOrder, getProductPurchaseHistory, getPurchaseOrder, searc
 import { calculateSubtotalCents, calculateTotals, formatCnpj, formatCurrency, formatDate, formatQuantity, isValidCnpj, normalizeCnpj, normalizeDecimal, parseMoneyToCents, validatePurchaseDraft } from "../utils/purchaseOrders";
 
 const newAddition = () => ({ id: globalThis.crypto?.randomUUID?.() || `addition-${Date.now()}-${Math.random()}`, description: "", amountInput: "" });
-const emptyProduct = { productId: "", quantity: "", priceInput: "" };
+const emptyProduct = { productId: "", quantity: "", priceInput: "", unitLabel: "" };
 const supplierLabel = (supplier) => `${supplier.name} — ${supplier.cnpj}`;
 const productLabel = (product) => `${product.code} — ${product.description}`;
 const normalizeSearch = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -133,7 +133,7 @@ export default function PurchaseOrderForm() {
     setManualProductDraft(null);
     setSelectedProduct(product);
     setProductQuery(productLabel(product));
-    setProductForm((current) => ({ ...current, productId: product.id }));
+    setProductForm((current) => ({ ...current, productId: product.id, unitLabel: product.unit?.label || "" }));
     setProductListOpen(false);
     setProductError("");
     touch();
@@ -143,7 +143,7 @@ export default function PurchaseOrderForm() {
     setManualProductDraft(null);
     setProductQuery(value);
     setSelectedProduct(null);
-    setProductForm((current) => ({ ...current, productId: "" }));
+    setProductForm((current) => ({ ...current, productId: "", unitLabel: "" }));
     setProductListOpen(true);
     setProductError("");
     touch();
@@ -254,6 +254,17 @@ export default function PurchaseOrderForm() {
     touch();
   };
 
+  const resolveSupplierUnit = (product, unitLabel) => {
+    const originalUnit = product.unit || product.supplierUnit || { id: "", everestId: "", code: "", label: "" };
+    if (product.productSource === "MANUAL") {
+      return { id: originalUnit.id || uniqueId("manual-unit"), everestId: "", code: "", label: unitLabel };
+    }
+    if (normalizeSearch(originalUnit.label || "") === normalizeSearch(unitLabel)) {
+      return { ...originalUnit, label: originalUnit.label || unitLabel };
+    }
+    return { id: uniqueId("custom-unit"), everestId: "", code: "", label: unitLabel };
+  };
+
   const saveProduct = () => {
     setProductError("");
     const product = manualProductDraft ? {
@@ -266,19 +277,20 @@ export default function PurchaseOrderForm() {
     } : selectedProduct || products.find((item) => item.id === productForm.productId);
     const quantity = normalizeDecimal(productForm.quantity);
     const unitPriceCents = parseMoneyToCents(productForm.priceInput);
+    const unitLabel = (manualProductDraft ? manualProductDraft.unitLabel : productForm.unitLabel).trim();
     if (!product) { setProductError("Selecione um produto."); return; }
     if (product.productSource === "MANUAL" && !product.description) { setProductError("Informe a descrição do produto avulso."); return; }
-    if (product.productSource === "MANUAL" && !product.unit.label) { setProductError("Informe a unidade do produto avulso."); return; }
+    if (!unitLabel) { setProductError(product.productSource === "MANUAL" ? "Informe a unidade do produto avulso." : "Informe a unidade do fornecedor."); return; }
     if (!quantity || Number(quantity) <= 0) { setProductError("Informe uma quantidade maior que zero."); return; }
     if (!unitPriceCents || unitPriceCents <= 0) { setProductError("Informe um valor unitário negociado maior que zero."); return; }
+    const supplierUnit = resolveSupplierUnit(product, unitLabel);
     const duplicate = items.find((item) => {
       if (item.id === editingItemId) return false;
-      if (product.productSource === "MANUAL") return item.productSource === "MANUAL" && manualProductKey(item.description, item.supplierUnit.label) === manualProductKey(product.description, product.unit.label);
-      return item.productId === product.id && item.supplierUnit.id === product.unit?.id;
+      if (product.productSource === "MANUAL") return item.productSource === "MANUAL" && manualProductKey(item.description, item.supplierUnit.label) === manualProductKey(product.description, unitLabel);
+      return item.productId === product.id;
     });
     if (duplicate) { setProductError("Este produto já está no pedido. Use a ação Editar na linha existente."); return; }
-    const sourceUnit = product.unit || product.supplierUnit;
-    const next = { id: editingItemId || globalThis.crypto?.randomUUID?.() || `item-${Date.now()}`, productId: product.id || product.productId, productSource: product.productSource || "EVEREST", everestProductId: product.everestId || product.everestProductId || "", code: product.code || "", description: product.description, quantity, supplierUnit: { ...sourceUnit }, unitPriceCents, subtotalCents: calculateSubtotalCents(quantity, unitPriceCents) };
+    const next = { id: editingItemId || globalThis.crypto?.randomUUID?.() || `item-${Date.now()}`, productId: product.id || product.productId, productSource: product.productSource || "EVEREST", everestProductId: product.everestId || product.everestProductId || "", code: product.code || "", description: product.description, quantity, supplierUnit, unitPriceCents, subtotalCents: calculateSubtotalCents(quantity, unitPriceCents) };
     setItems((current) => editingItemId ? current.map((item) => item.id === editingItemId ? next : item) : [...current, next]);
     setProductForm(emptyProduct); setSelectedProduct(null); setManualProductDraft(null); setProductListOpen(false); setEditingItemId(null); setProductQuery(""); setErrors((current) => ({ ...current, items: undefined })); touch();
   };
@@ -294,7 +306,7 @@ export default function PurchaseOrderForm() {
     }
     setEditingItemId(item.id);
     setProductQuery(item.productSource === "MANUAL" ? item.description : productLabel({ code: item.code, description: item.description }));
-    setProductForm({ productId: item.productId, quantity: item.quantity, priceInput: (item.unitPriceCents / 100).toFixed(2).replace(".", ",") });
+    setProductForm({ productId: item.productId, quantity: item.quantity, priceInput: (item.unitPriceCents / 100).toFixed(2).replace(".", ","), unitLabel: item.supplierUnit.label });
     setProductError("");
   };
 
@@ -364,7 +376,7 @@ export default function PurchaseOrderForm() {
           <div className="purchase-product-editor">
             {manualProductDraft ? <div className="purchase-manual-product-fields" aria-label="Produto avulso"><div className="purchase-field"><label htmlFor="manual-product-description">Descrição do produto avulso</label><input id="manual-product-description" value={manualProductDraft.description} onChange={(event) => setManualProductDraft((current) => ({ ...current, description: event.target.value }))} placeholder="Ex.: Caixa personalizada" autoFocus /></div><div className="purchase-field"><label htmlFor="manual-product-code">Código <span>(opcional)</span></label><input id="manual-product-code" value={manualProductDraft.code} onChange={(event) => setManualProductDraft((current) => ({ ...current, code: event.target.value }))} placeholder="Ex.: EMB-001" /></div><div className="purchase-field"><label htmlFor="manual-product-unit">Unidade do fornecedor</label><input id="manual-product-unit" value={manualProductDraft.unitLabel} onChange={(event) => setManualProductDraft((current) => ({ ...current, unitLabel: event.target.value }))} placeholder="Ex.: Caixa com 12 unidades" /></div><button className="purchase-button purchase-button--quiet" type="button" onClick={cancelManualProduct}><X size={16} />Cancelar avulso</button></div> : <div className="purchase-field purchase-field--product"><label htmlFor="product-search">Produto</label><div className="purchase-combobox"><div className="purchase-search"><Search size={17} /><input id="product-search" role="combobox" aria-autocomplete="list" aria-controls="product-options" aria-expanded={productListOpen} aria-activedescendant={activeProductIndex >= 0 ? `product-option-${filteredProducts[activeProductIndex]?.id}` : undefined} autoComplete="off" value={productQuery} onChange={(event) => changeProductQuery(event.target.value)} onFocus={() => setProductListOpen(true)} onClick={() => setProductListOpen(true)} onBlur={() => setProductListOpen(false)} onKeyDown={handleProductKeyDown} placeholder="Clique para ver ou digite código ou descrição" /></div>{productListOpen && <div className="purchase-combobox__options" id="product-options" role="listbox" aria-label="Produtos encontrados">{filteredProducts.map((product, index) => <button className={index === activeProductIndex ? "is-active" : ""} id={`product-option-${product.id}`} key={product.id} type="button" role="option" aria-selected={product.id === productForm.productId} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseProduct(product)}><strong>{product.description}</strong><span>{product.code} · {product.unit.label}</span></button>)}{!filteredProducts.length && <div className="purchase-combobox__empty" role="option" aria-disabled="true">Nenhum produto encontrado.</div>}{canAddManualProduct && <button className="purchase-combobox__create" type="button" onMouseDown={(event) => event.preventDefault()} onClick={startManualProduct}><Plus size={16} /><span><strong>Adicionar produto avulso</strong><small>Será usado somente neste pedido</small></span></button>}</div>}</div></div>}
             <div className="purchase-field"><label>Quantidade</label><input aria-label="Quantidade" inputMode="decimal" value={productForm.quantity} onChange={(event) => setProductForm((current) => ({ ...current, quantity: event.target.value }))} placeholder="0,00" /></div>
-            {!manualProductDraft && <div className="purchase-field"><label>Unidade do fornecedor</label><input aria-label="Unidade do fornecedor" value={chosenProduct?.unit?.label || (editingItemId ? items.find((item) => item.id === editingItemId)?.supplierUnit.label : "")} readOnly placeholder="Automática" /></div>}
+            {!manualProductDraft && <div className="purchase-field"><label htmlFor="product-unit">Unidade do fornecedor</label><input id="product-unit" aria-label="Unidade do fornecedor" value={productForm.unitLabel} onChange={(event) => { setProductForm((current) => ({ ...current, unitLabel: event.target.value })); setProductError(""); touch(); }} placeholder={productForm.productId ? "Ex.: Caixa com 12 unidades" : "Selecione o produto"} disabled={!productForm.productId} /></div>}
             <div className="purchase-field"><label>Valor unitário negociado</label><div className="purchase-money"><span>R$</span><input aria-label="Valor unitário negociado" inputMode="decimal" value={productForm.priceInput} onChange={(event) => setProductForm((current) => ({ ...current, priceInput: event.target.value }))} placeholder="0,00" /></div></div>
             <button className="purchase-button purchase-button--primary" type="button" onClick={saveProduct}>{editingItemId ? <Check size={17} /> : <Plus size={17} />}{editingItemId ? "Atualizar produto" : "Adicionar produto"}</button>
           </div>

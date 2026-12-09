@@ -41,6 +41,16 @@ describe("validação e filtros", () => {
     expect(errors["item-0-unit"]).toBeTruthy();
   });
 
+  it("exige unidade também em produto do Everest", () => {
+    const errors = validatePurchaseDraft({
+      supplier: { id: "supplier" },
+      paymentMethod: "PIX",
+      items: [{ productSource: "EVEREST", description: "Cacau", supplierUnit: { label: "" }, quantity: "1", unitPriceCents: 100 }],
+      additions: []
+    });
+    expect(errors["item-0-unit"]).toBe("Informe a unidade do fornecedor.");
+  });
+
   it("aplica filtros combinados e ordena do mais recente", () => {
     const orders = [
       { number: "PC-202611-0001", createdAt: "2026-11-02T12:00:00Z", supplier: { id: "a" }, buyer: { id: "1" }, items: [{ productId: "product-chocolate" }] },
