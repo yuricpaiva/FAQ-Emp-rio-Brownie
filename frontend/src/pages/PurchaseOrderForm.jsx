@@ -2,9 +2,10 @@ import { ArrowLeft, Check, Edit3, PackagePlus, Plus, Search, Trash2, X } from "l
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import SystemNotification, { useSystemNotification } from "../components/SystemNotification";
+import { useAuth } from "../context/AuthContext";
 import useUnsavedChanges from "../hooks/useUnsavedChanges";
 import { createPurchaseOrder, getProductPurchaseHistory, getPurchaseOrder, searchProducts, searchSuppliers, updatePurchaseOrder } from "../services/purchaseOrderService";
-import { calculateSubtotalCents, calculateTotals, formatCnpj, formatCurrency, formatDate, formatQuantity, isValidCnpj, normalizeCnpj, normalizeDecimal, parseMoneyToCents, validatePurchaseDraft } from "../utils/purchaseOrders";
+import { calculateSubtotalCents, calculateTotals, canEditPurchaseOrder, formatCnpj, formatCurrency, formatDate, formatQuantity, isValidCnpj, normalizeCnpj, normalizeDecimal, parseMoneyToCents, validatePurchaseDraft } from "../utils/purchaseOrders";
 
 const newAddition = () => ({ id: globalThis.crypto?.randomUUID?.() || `addition-${Date.now()}-${Math.random()}`, description: "", amountInput: "" });
 const emptyProduct = { productId: "", quantity: "", priceInput: "", unitLabel: "" };
@@ -18,6 +19,7 @@ export default function PurchaseOrderForm() {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEditing = Boolean(id);
+  const { user } = useAuth();
   const { confirm } = useSystemNotification();
   const [suppliers, setSuppliers] = useState([]);
   const [supplierQuery, setSupplierQuery] = useState("");
@@ -53,13 +55,32 @@ export default function PurchaseOrderForm() {
 
   useEffect(() => {
     let current = true;
-    Promise.all([searchSuppliers(), isEditing ? getPurchaseOrder(id) : Promise.resolve(null)])
-      .then(([supplierOptions, order]) => {
+    (async () => {
+      setLoadingOrder(true);
+      setLoadError("");
+      let supplierOptions = [];
+      try {
+        supplierOptions = await searchSuppliers();
+      } catch {
         if (!current) return;
-        setSuppliers(supplierOptions);
-        if (!isEditing) return;
+        if (!isEditing) {
+          setLoadError("Não foi possível carregar os fornecedores simulados.");
+          setLoadingOrder(false);
+          return;
+        }
+      }
+      if (!current) return;
+      setSuppliers(supplierOptions);
+      if (!isEditing) {
+        setLoadingOrder(false);
+        return;
+      }
+      try {
+        const order = await getPurchaseOrder(id);
+        if (!current) return;
         if (!order) { setLoadError("Pedido não encontrado."); return; }
         if (order.status === "CANCELLED") { setLoadError("Pedidos cancelados não podem ser editados."); return; }
+        if (!canEditPurchaseOrder(user, order)) { setLoadError("Somente o criador do pedido ou um administrador podem editá-lo."); return; }
         const selectedSupplier = supplierOptions.find((item) => item.id === order.supplier.id) || order.supplier;
         setSupplier(selectedSupplier);
         setSupplierQuery(supplierLabel(selectedSupplier));
@@ -69,11 +90,14 @@ export default function PurchaseOrderForm() {
         setPaymentMethod(order.paymentMethod || "");
         setPaymentNote(order.paymentNote || "");
         setDirty(false);
-      })
-      .catch(() => setLoadError(isEditing ? "Não foi possível carregar o pedido para edição." : "Não foi possível carregar os fornecedores simulados."))
-      .finally(() => { if (current) setLoadingOrder(false); });
+      } catch {
+        if (current) setLoadError("Não foi possível carregar o pedido para edição.");
+      } finally {
+        if (current) setLoadingOrder(false);
+      }
+    })();
     return () => { current = false; };
-  }, [id, isEditing]);
+  }, [id, isEditing, user]);
   useEffect(() => {
     if (!supplier) { setProducts([]); return; }
     let current = true;

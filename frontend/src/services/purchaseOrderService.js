@@ -36,6 +36,11 @@ export async function getProductPurchaseHistory({ productId, limit = 2 }) {
   return response.data;
 }
 
+export async function getPurchaseOrderEditHistory(id, { page = 1, pageSize = 8 } = {}) {
+  const response = await api.get(`/purchases/orders/${id}/history`, { params: { page, pageSize } });
+  return response.data;
+}
+
 export async function getPurchaseSettings() {
   const response = await api.get("/knowledge/purchase-settings");
   return response.data;

@@ -105,7 +105,7 @@ function AppRoutes() {
         <Route path="/compras/pedidos" element={<ProtectedRoute roles={PURCHASE_ALLOWED_ROLES}><PurchasesAccessRoute><PurchaseOrders /></PurchasesAccessRoute></ProtectedRoute>} />
         <Route path="/compras/pedidos/novo" element={<ProtectedRoute roles={PURCHASE_ALLOWED_ROLES}><PurchasesAccessRoute><PurchaseOrderForm /></PurchasesAccessRoute></ProtectedRoute>} />
         <Route path="/compras/pedidos/:id" element={<ProtectedRoute roles={PURCHASE_ALLOWED_ROLES}><PurchasesAccessRoute><PurchaseOrderDetail /></PurchasesAccessRoute></ProtectedRoute>} />
-        <Route path="/compras/pedidos/:id/editar" element={<ProtectedRoute roles={["admin"]}><PurchasesAccessRoute adminOnly><PurchaseOrderForm /></PurchasesAccessRoute></ProtectedRoute>} />
+        <Route path="/compras/pedidos/:id/editar" element={<ProtectedRoute roles={PURCHASE_ALLOWED_ROLES}><PurchasesAccessRoute><PurchaseOrderForm /></PurchasesAccessRoute></ProtectedRoute>} />
         <Route path="/compras/pedidos/:id/conferencia" element={<ProtectedRoute roles={PURCHASE_ALLOWED_ROLES}><PurchasesAccessRoute><PurchaseOrderReceipt /></PurchasesAccessRoute></ProtectedRoute>} />
         <Route path="/forms/preenchimentos" element={<ProtectedRoute><FormsAccessRoute><FormSubmissions /></FormsAccessRoute></ProtectedRoute>} />
         <Route path="/forms/preenchimentos/:id" element={<ProtectedRoute><FormsAccessRoute><FormSubmission /></FormsAccessRoute></ProtectedRoute>} />

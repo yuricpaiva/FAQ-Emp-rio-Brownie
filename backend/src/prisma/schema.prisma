@@ -39,6 +39,7 @@ model User {
   calendarEventParticipants  CalendarEventParticipant[]
   purchaseOrdersCreated      PurchaseOrder[]            @relation("PurchaseOrderBuyer")
   purchaseOrdersCancelled    PurchaseOrder[]            @relation("PurchaseOrderCancelledBy")
+  purchaseOrderEditHistory   PurchaseOrderEditHistory[] @relation("PurchaseOrderEditHistoryActor")
   sacAccess                  SacAccess?
   sacAuditorSettings         SacSettings?               @relation("SacConfiguredAuditor")
   sacComplaintsCreated       SacComplaint[]             @relation("SacComplaintCreatedBy")
@@ -363,16 +364,30 @@ model PurchaseOrder {
   updatedAt               DateTime                @updatedAt
   cancelledAt             DateTime?
   cancelledById           Int?
-  buyer                   User                    @relation("PurchaseOrderBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
-  cancelledBy             User?                   @relation("PurchaseOrderCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  buyer                   User                      @relation("PurchaseOrderBuyer", fields: [buyerId], references: [id], onDelete: Restrict)
+  cancelledBy             User?                     @relation("PurchaseOrderCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
   items                   PurchaseOrderItem[]
   additions               PurchaseOrderAddition[]
+  editHistory             PurchaseOrderEditHistory[]
 
   @@index([createdAt])
   @@index([status, createdAt])
   @@index([buyerId, createdAt])
   @@index([supplierId, createdAt])
   @@index([cancelledById])
+}
+
+model PurchaseOrderEditHistory {
+  id          Int           @id @default(autoincrement())
+  orderId     Int
+  actorId     Int
+  changesJson String        @default("{}")
+  createdAt   DateTime      @default(now())
+  order       PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor       User          @relation("PurchaseOrderEditHistoryActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 model PurchaseOrderItem {

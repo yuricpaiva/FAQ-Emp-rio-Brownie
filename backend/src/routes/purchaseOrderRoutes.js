@@ -27,8 +27,9 @@ router.get('/suppliers', controller.suppliers);
 router.get('/products', controller.products);
 router.get('/orders', controller.list);
 router.post('/orders', controller.create);
+router.get('/orders/:id/history', controller.editHistory);
 router.get('/orders/:id', controller.get);
-router.put('/orders/:id', adminOnly, controller.update);
+router.put('/orders/:id', controller.update);
 router.patch('/orders/:id/cancel', adminOnly, controller.cancel);
 router.get('/history/products', controller.history);
 

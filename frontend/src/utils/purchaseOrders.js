@@ -60,6 +60,12 @@ export const formatDate = (value, withTime = false) => new Intl.DateTimeFormat("
 export const PAYMENT_METHOD_LABELS = { BOLETO: "Boleto", PIX: "PIX", CARTAO: "Cartão" };
 export const formatPaymentMethod = (value) => PAYMENT_METHOD_LABELS[value] || "Não informado";
 
+export function canEditPurchaseOrder(user, order) {
+  if (!user || !order || order.status === "CANCELLED") return false;
+  if (user.role === "admin") return true;
+  return Number(user.id) === Number(order.buyer?.id);
+}
+
 export function monthKey(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");

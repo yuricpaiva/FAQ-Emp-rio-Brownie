@@ -25,7 +25,7 @@ async function json(response, status = 200) {
   return response.json();
 }
 
-test('pedidos são compartilhados e edição/cancelamento são exclusivos de administradores', async (t) => {
+test('pedidos são compartilhados; criador e admin editam, cancelamento continua exclusivo de administradores', async (t) => {
   process.env.JWT_SECRET ||= 'purchase-tests-secret';
   const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const password = 'purchase-test-123';
@@ -33,10 +33,11 @@ test('pedidos são compartilhados e edição/cancelamento são exclusivos de adm
   const users = await Promise.all([
     prisma.user.create({ data: { name: 'Admin Compras', email: `admin-purchases-${suffix}@test.local`, passwordHash, role: 'admin' } }),
     prisma.user.create({ data: { name: 'Comprador Autorizado', email: `buyer-purchases-${suffix}@test.local`, passwordHash, role: 'creator' } }),
+    prisma.user.create({ data: { name: 'Outro Comprador', email: `buyer2-purchases-${suffix}@test.local`, passwordHash, role: 'creator' } }),
     prisma.user.create({ data: { name: 'Criador sem Acesso', email: `outsider-purchases-${suffix}@test.local`, passwordHash, role: 'creator' } }),
     prisma.user.create({ data: { name: 'Leitor Compras', email: `reader-purchases-${suffix}@test.local`, passwordHash, role: 'reader' } })
   ]);
-  const [admin, buyer, outsider, reader] = users;
+  const [admin, buyer, otherBuyer, outsider, reader] = users;
   const originalSettings = await prisma.appSettings.findUnique({ where: { id: 1 } });
   const originalAccess = await prisma.purchaseAccess.findMany({ select: { userId: true } });
   const server = app.listen(0);
@@ -44,7 +45,7 @@ test('pedidos são compartilhados e edição/cancelamento são exclusivos de adm
 
   t.after(async () => {
     server.close();
-    await prisma.purchaseOrder.deleteMany({ where: { buyerId: buyer.id } });
+    await prisma.purchaseOrder.deleteMany({ where: { buyerId: { in: [buyer.id, otherBuyer.id] } } });
     await prisma.purchaseAccess.deleteMany();
     if (originalAccess.length) await prisma.purchaseAccess.createMany({ data: originalAccess });
     if (originalSettings) {
@@ -61,15 +62,16 @@ test('pedidos são compartilhados e edição/cancelamento são exclusivos de adm
 
   const adminCookie = await login(base, admin.email, password);
   const buyerCookie = await login(base, buyer.email, password);
+  const otherBuyerCookie = await login(base, otherBuyer.email, password);
   const outsiderCookie = await login(base, outsider.email, password);
   const readerCookie = await login(base, reader.email, password);
 
   const settings = await json(await request(base, '/api/admin/purchase-settings', {
     method: 'PUT',
     cookie: adminCookie,
-    body: { signatureThresholdCents: 5000, signatureLabel: 'Gerente Financeiro', userIds: [buyer.id] }
+    body: { signatureThresholdCents: 5000, signatureLabel: 'Gerente Financeiro', userIds: [buyer.id, otherBuyer.id] }
   }));
-  assert.deepEqual(settings.userIds, [buyer.id]);
+  assert.deepEqual(settings.userIds, [buyer.id, otherBuyer.id]);
   assert.deepEqual(await json(await request(base, '/api/purchases/access', { cookie: buyerCookie })), { hasAccess: true, canManage: false });
   assert.deepEqual(await json(await request(base, '/api/purchases/access', { cookie: adminCookie })), { hasAccess: true, canManage: true });
   assert.deepEqual(await json(await request(base, '/api/purchases/access', { cookie: outsiderCookie })), { hasAccess: false, canManage: false });
@@ -141,18 +143,38 @@ test('pedidos são compartilhados e edição/cancelamento são exclusivos de adm
   });
   assert.equal(duplicateManualResponse.status, 400);
 
-  assert.equal((await request(base, `/api/purchases/orders/${created.id}`, { method: 'PUT', cookie: buyerCookie, body: draft })).status, 403);
+  assert.equal((await request(base, `/api/purchases/orders/${created.id}`, { method: 'PUT', cookie: otherBuyerCookie, body: draft })).status, 403);
   assert.equal((await request(base, `/api/purchases/orders/${created.id}/cancel`, { method: 'PATCH', cookie: buyerCookie })).status, 403);
+
+  const buyerUpdated = await json(await request(base, `/api/purchases/orders/${created.id}`, {
+    method: 'PUT',
+    cookie: buyerCookie,
+    body: { ...draft, items: [{ ...draft.items[0], quantity: '3' }] }
+  }));
+  assert.equal(buyerUpdated.number, created.number);
+  assert.equal(buyerUpdated.createdAt, created.createdAt);
+  assert.equal(buyerUpdated.buyer.id, buyer.id);
+  assert.equal(buyerUpdated.totalCents, 7500);
+
+  const historyAfterBuyerEdit = await json(await request(base, `/api/purchases/orders/${created.id}/history?page=1&pageSize=8`, { cookie: buyerCookie }));
+  assert.equal(historyAfterBuyerEdit.pagination.total, 1);
+  assert.equal(historyAfterBuyerEdit.entries[0].actor.id, buyer.id);
+  assert.ok(historyAfterBuyerEdit.entries[0].changes.some((change) => change.type === 'item_changed'));
 
   const updated = await json(await request(base, `/api/purchases/orders/${created.id}`, {
     method: 'PUT',
     cookie: adminCookie,
-    body: { ...draft, items: [{ ...draft.items[0], quantity: '3' }] }
+    body: { ...draft, paymentNote: 'Prazo renegociado pelo financeiro.', items: [{ ...draft.items[0], quantity: '4' }] }
   }));
   assert.equal(updated.number, created.number);
-  assert.equal(updated.createdAt, created.createdAt);
   assert.equal(updated.buyer.id, buyer.id);
-  assert.equal(updated.totalCents, 7500);
+  assert.equal(updated.totalCents, 10000);
+  assert.equal(updated.paymentNote, 'Prazo renegociado pelo financeiro.');
+
+  const historyAfterAdminEdit = await json(await request(base, `/api/purchases/orders/${created.id}/history?page=1&pageSize=8`, { cookie: otherBuyerCookie }));
+  assert.equal(historyAfterAdminEdit.pagination.total, 2);
+  assert.equal(historyAfterAdminEdit.entries[0].actor.id, admin.id);
+  assert.equal(historyAfterAdminEdit.pagination.hasNext, false);
 
   const filtered = await json(await request(base, '/api/purchases/orders?productId=prd-cacau-po', { cookie: buyerCookie }));
   assert.equal(filtered.orders.some((order) => order.id === created.id), true);
@@ -163,4 +185,5 @@ test('pedidos são compartilhados e edição/cancelamento são exclusivos de adm
   assert.equal(cancelled.cancelledBy.id, admin.id);
   assert.ok(cancelled.cancelledAt);
   assert.equal((await request(base, `/api/purchases/orders/${created.id}`, { method: 'PUT', cookie: adminCookie, body: draft })).status, 409);
+  assert.equal((await request(base, `/api/purchases/orders/${created.id}`, { method: 'PUT', cookie: buyerCookie, body: draft })).status, 409);
 });

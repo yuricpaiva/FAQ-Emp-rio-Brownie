@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelPurchaseOrder, getProductPurchaseHistory, listPurchaseOrders, searchProducts, searchSuppliers, updatePurchaseOrder } from "../services/purchaseOrderService";
-import { calculateSubtotalCents, calculateTotals, filterPurchaseOrders, formatCnpj, isValidCnpj, normalizeCnpj, normalizeDecimal, parseMoneyToCents, validatePurchaseDraft } from "./purchaseOrders";
+import { calculateSubtotalCents, calculateTotals, canEditPurchaseOrder, filterPurchaseOrders, formatCnpj, isValidCnpj, normalizeCnpj, normalizeDecimal, parseMoneyToCents, validatePurchaseDraft } from "./purchaseOrders";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
 vi.mock("../services/api", () => ({ default: apiMock }));
@@ -57,6 +57,14 @@ describe("validação e filtros", () => {
       { number: "PC-202611-0002", createdAt: "2026-11-05T12:00:00Z", supplier: { id: "a" }, buyer: { id: "1" }, items: [{ productId: "product-acucar" }] },
     ];
     expect(filterPurchaseOrders(orders, { month: "2026-11", supplierId: "a", buyerId: "1", number: "0002", productId: "product-acucar" }).map((item) => item.number)).toEqual(["PC-202611-0002"]);
+  });
+
+  it("permite edição ao criador e ao admin, bloqueia cancelados e terceiros", () => {
+    const order = { status: "ACTIVE", buyer: { id: 7 } };
+    expect(canEditPurchaseOrder({ id: 7, role: "creator" }, order)).toBe(true);
+    expect(canEditPurchaseOrder({ id: 1, role: "admin" }, order)).toBe(true);
+    expect(canEditPurchaseOrder({ id: 9, role: "creator" }, order)).toBe(false);
+    expect(canEditPurchaseOrder({ id: 7, role: "creator" }, { ...order, status: "CANCELLED" })).toBe(false);
   });
 });
 

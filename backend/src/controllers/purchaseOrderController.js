@@ -219,6 +219,137 @@ function orderPayload(order) {
   };
 }
 
+function formatCentsLabel(cents) {
+  return `R$ ${(Number(cents || 0) / 100).toFixed(2).replace('.', ',')}`;
+}
+
+function paymentMethodLabel(value) {
+  return ({ BOLETO: 'Boleto', PIX: 'PIX', CARTAO: 'Cartão' })[value] || 'Não informado';
+}
+
+function itemIdentity(item) {
+  return item.productSource === MANUAL_PRODUCT_SOURCE
+    ? `manual:${normalizeComparison(item.description)}::${normalizeComparison(item.supplierUnitLabel || item.supplierUnit?.label || '')}`
+    : `everest:${item.productId}`;
+}
+
+function additionIdentity(addition) {
+  return `${normalizeComparison(addition.description)}::${Number(addition.amountCents)}`;
+}
+
+function pushFieldChange(changes, label, from, to) {
+  if (String(from ?? '') === String(to ?? '')) return;
+  changes.push({ type: 'field', label, from: from == null || from === '' ? '—' : String(from), to: to == null || to === '' ? '—' : String(to) });
+}
+
+function buildEditChanges(existing, input) {
+  const changes = [];
+  pushFieldChange(changes, 'Fornecedor', existing.supplierName, input.supplier.supplierName);
+  pushFieldChange(changes, 'Razão social', existing.supplierLegalName || '—', input.supplier.supplierLegalName || '—');
+  pushFieldChange(changes, 'CNPJ', existing.supplierCnpj || '—', input.supplier.supplierCnpj || '—');
+  pushFieldChange(changes, 'Situação do pagamento', existing.paid ? 'Pago' : 'A pagar', input.payment.paid ? 'Pago' : 'A pagar');
+  pushFieldChange(changes, 'Forma de pagamento', paymentMethodLabel(existing.paymentMethod), paymentMethodLabel(input.payment.paymentMethod));
+  pushFieldChange(changes, 'Observação do pagamento', existing.paymentNote || '—', input.payment.paymentNote || '—');
+
+  const previousItems = new Map((existing.items || []).map((item) => [itemIdentity({
+    productId: item.productId,
+    productSource: item.productSource,
+    description: item.description,
+    supplierUnitLabel: item.supplierUnitLabel
+  }), item]));
+  const nextItems = new Map(input.items.map((item) => [itemIdentity({
+    productId: item.productId,
+    productSource: item.productSource,
+    description: item.description,
+    supplierUnitLabel: item.supplierUnitLabel
+  }), item]));
+
+  for (const [key, next] of nextItems) {
+    const previous = previousItems.get(key);
+    if (!previous) {
+      changes.push({
+        type: 'item_added',
+        label: next.description,
+        detail: `${next.quantity} ${next.supplierUnitLabel} · ${formatCentsLabel(next.unitPriceCents)}`
+      });
+      continue;
+    }
+    const itemChanges = [];
+    pushFieldChange(itemChanges, 'Quantidade', String(previous.quantity), String(next.quantity));
+    pushFieldChange(itemChanges, 'Unidade', previous.supplierUnitLabel, next.supplierUnitLabel);
+    pushFieldChange(itemChanges, 'Valor unitário', formatCentsLabel(previous.unitPriceCents), formatCentsLabel(next.unitPriceCents));
+    pushFieldChange(itemChanges, 'Subtotal', formatCentsLabel(previous.subtotalCents), formatCentsLabel(next.subtotalCents));
+    if (itemChanges.length) {
+      changes.push({ type: 'item_changed', label: next.description, fields: itemChanges });
+    }
+    previousItems.delete(key);
+  }
+  for (const previous of previousItems.values()) {
+    changes.push({
+      type: 'item_removed',
+      label: previous.description,
+      detail: `${String(previous.quantity)} ${previous.supplierUnitLabel} · ${formatCentsLabel(previous.unitPriceCents)}`
+    });
+  }
+
+  const previousAdditions = new Map((existing.additions || []).map((addition) => [additionIdentity(addition), addition]));
+  const nextAdditions = new Map(input.additions.map((addition) => [additionIdentity(addition), addition]));
+  for (const [key, next] of nextAdditions) {
+    if (!previousAdditions.has(key)) {
+      changes.push({ type: 'addition_added', label: next.description, detail: formatCentsLabel(next.amountCents) });
+    }
+    previousAdditions.delete(key);
+  }
+  for (const previous of previousAdditions.values()) {
+    changes.push({ type: 'addition_removed', label: previous.description, detail: formatCentsLabel(previous.amountCents) });
+  }
+
+  pushFieldChange(changes, 'Total de produtos', formatCentsLabel(existing.productSubtotalCents), formatCentsLabel(input.totals.productSubtotalCents));
+  pushFieldChange(changes, 'Total de acréscimos', formatCentsLabel(existing.additionsTotalCents), formatCentsLabel(input.totals.additionsTotalCents));
+  pushFieldChange(changes, 'Total do pedido', formatCentsLabel(existing.totalCents), formatCentsLabel(input.totals.totalCents));
+
+  return {
+    summary: changes.slice(0, 4).map((change) => {
+      if (change.type === 'field') return `${change.label}: ${change.from} → ${change.to}`;
+      if (change.type === 'item_added') return `Produto adicionado: ${change.label}`;
+      if (change.type === 'item_removed') return `Produto removido: ${change.label}`;
+      if (change.type === 'item_changed') return `Produto alterado: ${change.label}`;
+      if (change.type === 'addition_added') return `Acréscimo adicionado: ${change.label}`;
+      if (change.type === 'addition_removed') return `Acréscimo removido: ${change.label}`;
+      return change.label;
+    }),
+    changes
+  };
+}
+
+function canEditPurchaseOrder(user, order) {
+  if (!user || !order || order.status === CANCELLED_STATUS) return false;
+  if (user.role === 'admin') return true;
+  return Number(order.buyerId) === Number(user.id);
+}
+
+function parseHistoryPage(query) {
+  const page = Math.max(1, Math.floor(Number(query.page) || 1));
+  const pageSize = Math.min(20, Math.max(1, Math.floor(Number(query.pageSize) || 8)));
+  return { page, pageSize, skip: (page - 1) * pageSize };
+}
+
+function historyPayload(entry) {
+  let changes = { summary: [], changes: [] };
+  try {
+    changes = JSON.parse(entry.changesJson || '{}');
+  } catch {
+    changes = { summary: [], changes: [] };
+  }
+  return {
+    id: String(entry.id),
+    createdAt: entry.createdAt,
+    actor: entry.actor,
+    summary: Array.isArray(changes.summary) ? changes.summary : [],
+    changes: Array.isArray(changes.changes) ? changes.changes : []
+  };
+}
+
 async function signatureForTotal(tx, totalCents) {
   const settings = await tx.appSettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
   const label = cleanText(settings.purchaseSignatureLabel, 80);
@@ -356,15 +487,22 @@ async function update(req, res, next) {
     if (!Number.isInteger(id)) return res.status(404).json({ error: 'Pedido não encontrado.' });
     const input = parseOrderInput(req.body);
     if (input.error) return res.status(400).json({ error: input.error });
-    const existing = await prisma.purchaseOrder.findUnique({ where: { id }, select: { status: true } });
+    const existing = await prisma.purchaseOrder.findUnique({
+      where: { id },
+      include: { items: { orderBy: { id: 'asc' } }, additions: { orderBy: { id: 'asc' } } }
+    });
     if (!existing) return res.status(404).json({ error: 'Pedido não encontrado.' });
     if (existing.status === CANCELLED_STATUS) return res.status(409).json({ error: 'Pedidos cancelados não podem ser editados.' });
+    if (!canEditPurchaseOrder(req.user, existing)) {
+      return res.status(403).json({ error: 'Somente o criador do pedido ou um administrador podem editá-lo.' });
+    }
 
+    const editChanges = buildEditChanges(existing, input);
     const order = await prisma.$transaction(async (tx) => {
       const signature = await signatureForTotal(tx, input.totals.totalCents);
       await tx.purchaseOrderItem.deleteMany({ where: { orderId: id } });
       await tx.purchaseOrderAddition.deleteMany({ where: { orderId: id } });
-      return tx.purchaseOrder.update({
+      const updated = await tx.purchaseOrder.update({
         where: { id },
         data: {
           ...input.supplier,
@@ -376,8 +514,54 @@ async function update(req, res, next) {
         },
         include: orderInclude
       });
+      if (editChanges.changes.length) {
+        await tx.purchaseOrderEditHistory.create({
+          data: {
+            orderId: id,
+            actorId: req.user.id,
+            changesJson: JSON.stringify(editChanges)
+          }
+        });
+      }
+      return updated;
     });
     return res.json(orderPayload(order));
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function editHistory(req, res, next) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(404).json({ error: 'Pedido não encontrado.' });
+    const order = await prisma.purchaseOrder.findUnique({ where: { id }, select: { id: true } });
+    if (!order) return res.status(404).json({ error: 'Pedido não encontrado.' });
+
+    const { page, pageSize, skip } = parseHistoryPage(req.query);
+    const where = { orderId: id };
+    const [total, entries] = await Promise.all([
+      prisma.purchaseOrderEditHistory.count({ where }),
+      prisma.purchaseOrderEditHistory.findMany({
+        where,
+        include: { actor: { select: { id: true, name: true, email: true } } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: pageSize
+      })
+    ]);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    return res.json({
+      entries: entries.map(historyPayload),
+      pagination: {
+        page,
+        pageSize,
+        total,
+        totalPages,
+        hasPrevious: page > 1,
+        hasNext: page < totalPages && total > 0
+      }
+    });
   } catch (error) {
     return next(error);
   }
@@ -412,4 +596,4 @@ async function history(req, res, next) {
   }
 }
 
-module.exports = { access, suppliers, products, list, get, create, update, cancel, history };
+module.exports = { access, suppliers, products, list, get, create, update, cancel, history, editHistory };
