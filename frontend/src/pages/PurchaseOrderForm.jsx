@@ -56,7 +56,9 @@ export default function PurchaseOrderForm() {
   useEffect(() => {
     let current = true;
     (async () => {
-      setLoadingOrder(true);
+      // Só bloqueia a tela no carregamento de edição. Em pedido novo, o formulário
+      // permanece montado — senão Alt+Tab (revalidação de sessão) parece um F5.
+      if (isEditing) setLoadingOrder(true);
       setLoadError("");
       let supplierOptions = [];
       try {
@@ -65,16 +67,12 @@ export default function PurchaseOrderForm() {
         if (!current) return;
         if (!isEditing) {
           setLoadError("Não foi possível carregar os fornecedores simulados.");
-          setLoadingOrder(false);
           return;
         }
       }
       if (!current) return;
       setSuppliers(supplierOptions);
-      if (!isEditing) {
-        setLoadingOrder(false);
-        return;
-      }
+      if (!isEditing) return;
       try {
         const order = await getPurchaseOrder(id);
         if (!current) return;
@@ -97,7 +95,7 @@ export default function PurchaseOrderForm() {
       }
     })();
     return () => { current = false; };
-  }, [id, isEditing, user]);
+  }, [id, isEditing, user?.id, user?.role]);
   useEffect(() => {
     if (!supplier) { setProducts([]); return; }
     let current = true;

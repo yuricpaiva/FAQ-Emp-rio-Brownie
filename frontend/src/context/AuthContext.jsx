@@ -5,6 +5,22 @@ import api, { setUnauthorizedHandler } from "../services/api";
 const AuthContext = createContext(null);
 const AUTH_MESSAGE_KEY = "faq_auth_message";
 
+function isSameUser(current, next) {
+  if (!current || !next) return false;
+  return (
+    current.id === next.id
+    && current.name === next.name
+    && current.email === next.email
+    && current.role === next.role
+    && current.productionStoreId === next.productionStoreId
+    && (current.photoUrl || "") === (next.photoUrl || "")
+    && current.active === next.active
+    && (current.productionStore?.id ?? null) === (next.productionStore?.id ?? null)
+    && (current.productionStore?.displayName ?? null) === (next.productionStore?.displayName ?? null)
+    && (current.productionStore?.active ?? null) === (next.productionStore?.active ?? null)
+  );
+}
+
 export function AuthProvider({ children }) {
   const navigate = useNavigate();
   const [user, setUser] = useState(null);
@@ -13,7 +29,7 @@ export function AuthProvider({ children }) {
   const refreshUser = useCallback(async () => {
     try {
       const res = await api.get("/auth/me", { skipAuthHandling: true });
-      setUser(res.data);
+      setUser((current) => (isSameUser(current, res.data) ? current : res.data));
       return res.data;
     } catch {
       setUser(null);
@@ -62,7 +78,9 @@ export function AuthProvider({ children }) {
       validating = true;
       try {
         const res = await api.get("/auth/me");
-        if (!cancelled) setUser(res.data);
+        if (!cancelled) {
+          setUser((current) => (isSameUser(current, res.data) ? current : res.data));
+        }
       } catch {
         // Falhas de rede não encerram a sessão. O interceptor trata apenas HTTP 401.
       } finally {
