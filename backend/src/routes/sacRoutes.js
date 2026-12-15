@@ -5,6 +5,10 @@ const controller = require('../controllers/sacController');
 const router = Router();
 router.use(authenticate);
 router.get('/access', controller.getAccess);
+
+router.get('/my-store/complaints', controller.requireStoreUser, controller.listMyStoreComplaints);
+router.get('/my-store/complaints/:id', controller.requireStoreUser, controller.getMyStoreComplaint);
+
 router.use(controller.requireSacAccess);
 router.get('/capabilities', controller.getCapabilities);
 router.get('/options', controller.listOptions);

@@ -2,23 +2,24 @@ const { PrismaClient } = require('@prisma/client');
 
 const prisma = new PrismaClient();
 const WORKFLOW = new Set(['RASCUNHO', 'PENDENTE_AUDITORIA', 'DEVOLVIDA', 'AUDITADA']);
-const OPTION_CATEGORIES = new Set(['PROBLEM_TYPE', 'LOCATION', 'STORE', 'OCCURRENCE_STATUS', 'COMPLAINT_TYPE']);
+const OPTION_CATEGORIES = new Set(['PROBLEM_TYPE', 'LOCATION', 'OCCURRENCE_STATUS', 'COMPLAINT_TYPE']);
 const OPTION_FIELDS = {
   problemTypeId: 'PROBLEM_TYPE',
   locationId: 'LOCATION',
-  purchaseStoreId: 'STORE',
-  suggestedOriginStoreId: 'STORE',
   occurrenceStatusId: 'OCCURRENCE_STATUS',
   complaintTypeId: 'COMPLAINT_TYPE'
 };
+const STORE_FIELDS = ['purchaseStoreId', 'suggestedOriginStoreId'];
 const TEXT_FIELDS = ['customerName', 'complaintText', 'actionTaken', 'treatmentOwner', 'observation', 'resolution'];
 const requiredTextFields = ['customerName', 'complaintText', 'actionTaken', 'treatmentOwner'];
+const NO_RESPONSIBLE_FILTER = 'none';
+const storeSelect = { id: true, displayName: true, active: true };
 const complaintInclude = {
   problemType: true,
   location: true,
-  purchaseStore: true,
-  suggestedOriginStore: true,
-  offenderStore: true,
+  purchaseStore: { select: storeSelect },
+  suggestedOriginStore: { select: storeSelect },
+  offenderStore: { select: storeSelect },
   occurrenceStatus: true,
   complaintType: true,
   createdBy: { select: { id: true, name: true, email: true } },
@@ -42,6 +43,59 @@ function parseDate(value) {
 
 function dateKey(value) {
   return value ? new Date(value).toISOString().slice(0, 10) : null;
+}
+
+function serializeStore(store) {
+  if (!store) return null;
+  return { id: store.id, label: store.displayName, active: store.active };
+}
+
+function serializeComplaint(item) {
+  return {
+    ...item,
+    occurrenceDate: dateKey(item.occurrenceDate),
+    purchaseStore: serializeStore(item.purchaseStore),
+    suggestedOriginStore: serializeStore(item.suggestedOriginStore),
+    offenderStore: serializeStore(item.offenderStore),
+    noResponsibleStore: Boolean(item.noResponsibleStore)
+  };
+}
+
+function maskCustomerName(value) {
+  return String(value || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => `${part[0].toLocaleUpperCase('pt-BR')}***`)
+    .join(' ');
+}
+
+function monthBounds(year, month) {
+  const start = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
+  const end = new Date(Date.UTC(year, month, 0, 12, 0, 0));
+  return { start, end, dateFrom: dateKey(start), dateTo: dateKey(end) };
+}
+
+function shiftMonth(year, month, delta) {
+  const date = new Date(Date.UTC(year, month - 1 + delta, 1));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
+}
+
+function parseMonthQuery(query) {
+  const rawFrom = String(query?.dateFrom || '').trim();
+  const rawTo = String(query?.dateTo || '').trim();
+  if (rawFrom || rawTo) {
+    const from = parseDate(rawFrom);
+    const to = parseDate(rawTo);
+    if (rawFrom && !from) fail(400, 'Data inicial inválida.');
+    if (rawTo && !to) fail(400, 'Data final inválida.');
+    const start = from || to;
+    const year = start.getUTCFullYear();
+    const month = start.getUTCMonth() + 1;
+    return monthBounds(year, month);
+  }
+  const now = new Date();
+  return monthBounds(now.getUTCFullYear(), now.getUTCMonth() + 1);
 }
 
 async function capabilitiesFor(user) {
@@ -72,16 +126,24 @@ async function requireSacAccess(req, res, next) {
   }
 }
 
+function requireStoreUser(req, res, next) {
+  if (req.user?.role !== 'store') {
+    return res.status(403).json({ error: 'Acesso negado.' });
+  }
+  const storeId = Number(req.user.productionStoreId);
+  if (!Number.isInteger(storeId) || storeId <= 0) {
+    return res.status(403).json({ error: 'O usuario nao possui uma loja vinculada.' });
+  }
+  req.storeProductionStoreId = storeId;
+  return next();
+}
+
 async function getAccess(req, res) {
   return res.json(await capabilitiesFor(req.user));
 }
 
 async function getCapabilities(req, res) {
   return res.json(req.sacCapabilities || await capabilitiesFor(req.user));
-}
-
-function serializeComplaint(item) {
-  return { ...item, occurrenceDate: dateKey(item.occurrenceDate) };
 }
 
 function handleAction(handler, fallback) {
@@ -101,6 +163,14 @@ function fail(status, message) {
   const error = new Error(message);
   error.status = status;
   throw error;
+}
+
+async function listActiveProductionStores() {
+  return prisma.productionStore.findMany({
+    where: { active: true },
+    select: storeSelect,
+    orderBy: [{ displayName: 'asc' }, { id: 'asc' }]
+  });
 }
 
 async function validatePayload(body) {
@@ -123,12 +193,23 @@ async function validatePayload(body) {
     if (!option.active) fail(400, `A opção “${option.label}” não está mais ativa.`);
     data[field] = id;
   }
+
+  const storeIds = STORE_FIELDS.map((field) => parseId(body?.[field]));
+  if (storeIds.some((id) => !id)) fail(400, 'Selecione todas as lojas obrigatórias.');
+  const uniqueStoreIds = [...new Set(storeIds)];
+  const stores = await prisma.productionStore.findMany({ where: { id: { in: uniqueStoreIds } } });
+  if (stores.length !== uniqueStoreIds.length) fail(400, 'Uma ou mais lojas selecionadas não existem.');
+  for (const [index, field] of STORE_FIELDS.entries()) {
+    const store = stores.find((item) => item.id === storeIds[index]);
+    if (!store.active) fail(400, `A loja “${store.displayName}” não está mais ativa.`);
+    data[field] = store.id;
+  }
   return data;
 }
 
 function diffComplaint(before, after) {
   const changed = {};
-  for (const key of [...TEXT_FIELDS, 'occurrenceDate', ...Object.keys(OPTION_FIELDS)]) {
+  for (const key of [...TEXT_FIELDS, 'occurrenceDate', ...Object.keys(OPTION_FIELDS), ...STORE_FIELDS]) {
     const oldValue = key === 'occurrenceDate' ? dateKey(before[key]) : before[key];
     const newValue = key === 'occurrenceDate' ? dateKey(after[key]) : after[key];
     if (String(oldValue ?? '') !== String(newValue ?? '')) changed[key] = { from: oldValue, to: newValue };
@@ -136,23 +217,47 @@ function diffComplaint(before, after) {
   return changed;
 }
 
+function applyOffenderFilter(where, rawValue) {
+  const value = String(rawValue || '').trim();
+  if (!value) return;
+  if (value === NO_RESPONSIBLE_FILTER) {
+    where.noResponsibleStore = true;
+    where.offenderStoreId = null;
+    return;
+  }
+  const id = parseId(value);
+  if (id) {
+    where.noResponsibleStore = false;
+    where.offenderStoreId = id;
+  }
+}
+
 const listOptions = handleAction(async (_req, res) => {
-  const options = await prisma.sacOption.findMany({ where: { active: true }, orderBy: [{ category: 'asc' }, { position: 'asc' }, { label: 'asc' }] });
-  return res.json(options.reduce((groups, option) => {
-    (groups[option.category] ||= []).push(option);
-    return groups;
-  }, {}));
+  const [options, stores] = await Promise.all([
+    prisma.sacOption.findMany({
+      where: { active: true, category: { in: [...OPTION_CATEGORIES] } },
+      orderBy: [{ category: 'asc' }, { position: 'asc' }, { label: 'asc' }]
+    }),
+    listActiveProductionStores()
+  ]);
+  const groups = options.reduce((acc, option) => {
+    (acc[option.category] ||= []).push(option);
+    return acc;
+  }, {});
+  groups.STORE = stores.map((store) => ({ id: store.id, label: store.displayName, active: store.active, category: 'STORE' }));
+  return res.json(groups);
 }, 'Falha ao listar opções do SAC.');
 
 const listComplaints = handleAction(async (req, res) => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize) || 50));
   const where = {};
-  const exactIds = ['problemTypeId', 'locationId', 'purchaseStoreId', 'suggestedOriginStoreId', 'offenderStoreId', 'occurrenceStatusId', 'complaintTypeId'];
+  const exactIds = ['problemTypeId', 'locationId', 'purchaseStoreId', 'suggestedOriginStoreId', 'occurrenceStatusId', 'complaintTypeId'];
   for (const field of exactIds) {
     const value = parseId(req.query[field]);
     if (value) where[field] = value;
   }
+  applyOffenderFilter(where, req.query.offenderStoreId);
   if (WORKFLOW.has(req.query.workflowStatus)) where.workflowStatus = req.query.workflowStatus;
   const containsFields = ['customerName', 'complaintText', 'actionTaken', 'treatmentOwner', 'observation', 'resolution'];
   for (const field of containsFields) {
@@ -257,7 +362,18 @@ const submitComplaint = handleAction(async (req, res) => {
   if (item.createdById !== req.user.id && !req.sacCapabilities.canManage) fail(403, 'Somente o autor pode enviar esta reclamação.');
   const action = item.workflowStatus === 'DEVOLVIDA' ? 'REENVIADA' : 'ENVIADA';
   const updated = await prisma.$transaction(async (tx) => {
-    const saved = await tx.sacComplaint.update({ where: { id }, data: { workflowStatus: 'PENDENTE_AUDITORIA', submittedAt: new Date(), auditedAt: null, auditedById: null, offenderStoreId: null }, include: complaintInclude });
+    const saved = await tx.sacComplaint.update({
+      where: { id },
+      data: {
+        workflowStatus: 'PENDENTE_AUDITORIA',
+        submittedAt: new Date(),
+        auditedAt: null,
+        auditedById: null,
+        offenderStoreId: null,
+        noResponsibleStore: false
+      },
+      include: complaintInclude
+    });
     await tx.sacComplaintHistory.create({ data: { complaintId: id, actorId: req.user.id, action } });
     return saved;
   });
@@ -283,34 +399,209 @@ const returnComplaint = handleAction(async (req, res) => {
   return res.json(serializeComplaint(updated));
 }, 'Falha ao devolver reclamação.');
 
+function parseAuditStoreChoice(body) {
+  const noResponsibleStore = body?.noResponsibleStore === true || body?.noResponsibleStore === 'true' || body?.noResponsibleStore === 1 || body?.noResponsibleStore === '1';
+  const offenderStoreId = parseId(body?.offenderStoreId);
+  if (noResponsibleStore && offenderStoreId) {
+    fail(400, 'Escolha uma loja responsável ou marque “Nenhuma loja responsável”, não os dois.');
+  }
+  if (!noResponsibleStore && !offenderStoreId) {
+    fail(400, 'Selecione uma loja responsável ou marque “Nenhuma loja responsável”.');
+  }
+  return { noResponsibleStore, offenderStoreId: noResponsibleStore ? null : offenderStoreId };
+}
+
 const auditComplaint = handleAction(async (req, res) => {
   ensureAuditor(req);
   const id = parseId(req.params.id);
   const item = await accessibleComplaint(id);
   if (item.workflowStatus !== 'PENDENTE_AUDITORIA') fail(409, 'Somente reclamações pendentes podem ser auditadas.');
-  const offenderStoreId = parseId(req.body?.offenderStoreId);
-  const store = offenderStoreId && await prisma.sacOption.findFirst({ where: { id: offenderStoreId, category: 'STORE', active: true } });
-  if (!store) fail(400, 'Selecione uma loja ofensora ativa.');
+  const { noResponsibleStore, offenderStoreId } = parseAuditStoreChoice(req.body);
+  if (offenderStoreId) {
+    const store = await prisma.productionStore.findFirst({ where: { id: offenderStoreId, active: true } });
+    if (!store) fail(400, 'Selecione uma loja responsável ativa.');
+  }
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
   const updated = await prisma.$transaction(async (tx) => {
-    const saved = await tx.sacComplaint.update({ where: { id }, data: { workflowStatus: 'AUDITADA', offenderStoreId, auditedById: req.user.id, auditedAt: new Date() }, include: complaintInclude });
-    await tx.sacComplaintHistory.create({ data: { complaintId: id, actorId: req.user.id, action: 'AUDITADA', reason, changesJson: JSON.stringify({ offenderStoreId: { from: item.suggestedOriginStoreId, to: offenderStoreId } }) } });
+    const saved = await tx.sacComplaint.update({
+      where: { id },
+      data: {
+        workflowStatus: 'AUDITADA',
+        offenderStoreId,
+        noResponsibleStore,
+        auditedById: req.user.id,
+        auditedAt: new Date()
+      },
+      include: complaintInclude
+    });
+    await tx.sacComplaintHistory.create({
+      data: {
+        complaintId: id,
+        actorId: req.user.id,
+        action: 'AUDITADA',
+        reason,
+        changesJson: JSON.stringify({
+          offenderStoreId: { from: item.suggestedOriginStoreId, to: offenderStoreId },
+          noResponsibleStore: { from: item.noResponsibleStore, to: noResponsibleStore }
+        })
+      }
+    });
     return saved;
   });
   return res.json(serializeComplaint(updated));
 }, 'Falha ao auditar reclamação.');
 
+function serializeMyStoreComplaint(item) {
+  return {
+    id: item.id,
+    occurrenceDate: dateKey(item.occurrenceDate),
+    auditedAt: item.auditedAt,
+    complaintType: item.complaintType ? { id: item.complaintType.id, label: item.complaintType.label } : null,
+    problemType: item.problemType ? { id: item.problemType.id, label: item.problemType.label } : null,
+    location: item.location ? { id: item.location.id, label: item.location.label } : null,
+    complaintText: item.complaintText,
+    actionTaken: item.actionTaken,
+    resolution: item.resolution,
+    customerName: maskCustomerName(item.customerName)
+  };
+}
+
+function myStoreBaseWhere(storeId) {
+  return {
+    workflowStatus: 'AUDITADA',
+    noResponsibleStore: false,
+    offenderStoreId: storeId
+  };
+}
+
+async function buildMyStoreSummary(storeId, currentBounds) {
+  const previous = shiftMonth(currentBounds.start.getUTCFullYear(), currentBounds.start.getUTCMonth() + 1, -1);
+  const previousBounds = monthBounds(previous.year, previous.month);
+  const last3 = [];
+  for (let offset = 2; offset >= 0; offset -= 1) {
+    const point = shiftMonth(currentBounds.start.getUTCFullYear(), currentBounds.start.getUTCMonth() + 1, -offset);
+    last3.push(monthBounds(point.year, point.month));
+  }
+
+  const base = myStoreBaseWhere(storeId);
+  const [totalCurrent, totalPrevious, last3Counts, byComplaintType, byProblemType] = await Promise.all([
+    prisma.sacComplaint.count({ where: { ...base, occurrenceDate: { gte: currentBounds.start, lte: currentBounds.end } } }),
+    prisma.sacComplaint.count({ where: { ...base, occurrenceDate: { gte: previousBounds.start, lte: previousBounds.end } } }),
+    Promise.all(last3.map(async (bounds) => ({
+      month: `${bounds.start.getUTCFullYear()}-${String(bounds.start.getUTCMonth() + 1).padStart(2, '0')}`,
+      label: new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(bounds.start),
+      total: await prisma.sacComplaint.count({ where: { ...base, occurrenceDate: { gte: bounds.start, lte: bounds.end } } })
+    }))),
+    prisma.sacComplaint.groupBy({
+      by: ['complaintTypeId'],
+      where: { ...base, occurrenceDate: { gte: currentBounds.start, lte: currentBounds.end } },
+      _count: { _all: true }
+    }),
+    prisma.sacComplaint.groupBy({
+      by: ['problemTypeId'],
+      where: { ...base, occurrenceDate: { gte: currentBounds.start, lte: currentBounds.end } },
+      _count: { _all: true }
+    })
+  ]);
+
+  const typeIds = byComplaintType.map((row) => row.complaintTypeId);
+  const problemIds = byProblemType.map((row) => row.problemTypeId);
+  const [types, problems] = await Promise.all([
+    typeIds.length ? prisma.sacOption.findMany({ where: { id: { in: typeIds } } }) : [],
+    problemIds.length ? prisma.sacOption.findMany({ where: { id: { in: problemIds } } }) : []
+  ]);
+
+  return {
+    totalCurrentMonth: totalCurrent,
+    totalPreviousMonth: totalPrevious,
+    last3Months: last3Counts,
+    byComplaintType: byComplaintType
+      .map((row) => ({
+        id: row.complaintTypeId,
+        label: types.find((item) => item.id === row.complaintTypeId)?.label || '—',
+        total: row._count._all
+      }))
+      .sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'pt-BR')),
+    byProblemType: byProblemType
+      .map((row) => ({
+        id: row.problemTypeId,
+        label: problems.find((item) => item.id === row.problemTypeId)?.label || '—',
+        total: row._count._all
+      }))
+      .sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'pt-BR'))
+  };
+}
+
+const listMyStoreComplaints = handleAction(async (req, res) => {
+  const storeId = req.storeProductionStoreId;
+  const store = await prisma.productionStore.findFirst({ where: { id: storeId }, select: storeSelect });
+  if (!store) fail(403, 'O usuario nao possui uma loja vinculada.');
+
+  const bounds = parseMonthQuery(req.query);
+  const where = {
+    ...myStoreBaseWhere(storeId),
+    occurrenceDate: { gte: bounds.start, lte: bounds.end }
+  };
+  const complaintTypeId = parseId(req.query.complaintTypeId);
+  if (complaintTypeId) where.complaintTypeId = complaintTypeId;
+
+  const [items, summary] = await Promise.all([
+    prisma.sacComplaint.findMany({
+      where,
+      include: {
+        complaintType: true,
+        problemType: true,
+        location: true
+      },
+      orderBy: [{ occurrenceDate: 'desc' }, { id: 'desc' }]
+    }),
+    buildMyStoreSummary(storeId, bounds)
+  ]);
+
+  return res.json({
+    store: serializeStore(store),
+    month: {
+      dateFrom: bounds.dateFrom,
+      dateTo: bounds.dateTo,
+      key: `${bounds.start.getUTCFullYear()}-${String(bounds.start.getUTCMonth() + 1).padStart(2, '0')}`
+    },
+    summary,
+    items: items.map(serializeMyStoreComplaint)
+  });
+}, 'Falha ao listar reclamações da loja.');
+
+const getMyStoreComplaint = handleAction(async (req, res) => {
+  const storeId = req.storeProductionStoreId;
+  const id = parseId(req.params.id);
+  if (!id) fail(400, 'Identificador de reclamação inválido.');
+  const item = await prisma.sacComplaint.findFirst({
+    where: { id, ...myStoreBaseWhere(storeId) },
+    include: {
+      complaintType: true,
+      problemType: true,
+      location: true
+    }
+  });
+  if (!item) fail(404, 'Reclamação não encontrada.');
+  return res.json(serializeMyStoreComplaint(item));
+}, 'Falha ao carregar reclamação da loja.');
+
 const getAdminSettings = handleAction(async (_req, res) => {
-  const [settings, accesses, options] = await Promise.all([
+  const [settings, accesses, options, stores] = await Promise.all([
     prisma.sacSettings.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } }),
     prisma.sacAccess.findMany(),
-    prisma.sacOption.findMany({ orderBy: [{ category: 'asc' }, { position: 'asc' }, { label: 'asc' }] })
+    prisma.sacOption.findMany({
+      where: { category: { in: [...OPTION_CATEGORIES] } },
+      orderBy: [{ category: 'asc' }, { position: 'asc' }, { label: 'asc' }]
+    }),
+    listActiveProductionStores()
   ]);
   return res.json({
     auditorUserId: settings.auditorUserId,
     creatorUserIds: accesses.filter((item) => item.canCreate).map((item) => item.userId),
     viewerUserIds: accesses.filter((item) => item.canView).map((item) => item.userId),
-    options
+    options,
+    productionStores: stores.map((store) => ({ id: store.id, label: store.displayName, active: store.active }))
   });
 }, 'Falha ao carregar configurações do SAC.');
 
@@ -346,6 +637,7 @@ const updateOption = handleAction(async (req, res) => {
   const id = parseId(req.params.id);
   const current = await prisma.sacOption.findUnique({ where: { id } });
   if (!current) fail(404, 'Opção não encontrada.');
+  if (!OPTION_CATEGORIES.has(current.category)) fail(400, 'Esta categoria de opção não é mais gerenciada pelo SAC.');
   const label = req.body?.label === undefined ? current.label : String(req.body.label).trim();
   if (!label) fail(400, 'O nome da opção é obrigatório.');
   const data = { label, normalizedLabel: normalizeLabel(label) };
@@ -356,6 +648,7 @@ const updateOption = handleAction(async (req, res) => {
 
 module.exports = {
   requireSacAccess,
+  requireStoreUser,
   getAccess,
   getCapabilities,
   listOptions,
@@ -368,8 +661,11 @@ module.exports = {
   submitComplaint,
   returnComplaint,
   auditComplaint,
+  listMyStoreComplaints,
+  getMyStoreComplaint,
   getAdminSettings,
   updateAdminSettings,
   createOption,
-  updateOption
+  updateOption,
+  maskCustomerName
 };

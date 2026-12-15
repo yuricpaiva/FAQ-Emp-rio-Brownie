@@ -35,6 +35,7 @@ const FormSubmission = lazy(() => import("./pages/FormSubmission"));
 const SacComplaints = lazy(() => import("./pages/SacComplaints"));
 const SacComplaintForm = lazy(() => import("./pages/SacComplaintForm"));
 const SacComplaintDetail = lazy(() => import("./pages/SacComplaintDetail"));
+const SacMyStoreComplaints = lazy(() => import("./pages/SacMyStoreComplaints"));
 const PoolRanking = lazy(() => import("./pages/PoolRanking"));
 const AdminLogin = lazy(() => import("./pages/AdminLogin"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
@@ -116,6 +117,8 @@ function AppRoutes() {
         <Route path="/sac/reclamacoes/nova" element={<ProtectedRoute><SacAccessRoute><SacComplaintForm /></SacAccessRoute></ProtectedRoute>} />
         <Route path="/sac/reclamacoes/:id" element={<ProtectedRoute><SacAccessRoute><SacComplaintDetail /></SacAccessRoute></ProtectedRoute>} />
         <Route path="/sac/reclamacoes/:id/editar" element={<ProtectedRoute><SacAccessRoute><SacComplaintForm /></SacAccessRoute></ProtectedRoute>} />
+        <Route path="/sac/minha-loja" element={<ProtectedRoute roles={["store"]}><SacMyStoreComplaints /></ProtectedRoute>} />
+        <Route path="/sac/minha-loja/:id" element={<ProtectedRoute roles={["store"]}><SacMyStoreComplaints /></ProtectedRoute>} />
         <Route
           path="/admin/dashboard"
           element={<ProtectedRoute roles={["creator", "admin"]}><AdminDashboard /></ProtectedRoute>}

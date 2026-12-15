@@ -17,10 +17,17 @@ export const sacHistoryLabels = {
 export const sacOptionCategories = [
   ["PROBLEM_TYPE", "Tipos de problema"],
   ["LOCATION", "Locais"],
-  ["STORE", "Lojas"],
   ["OCCURRENCE_STATUS", "Status da ocorrência"],
   ["COMPLAINT_TYPE", "Tipos de reclamação"]
 ];
+
+export const SAC_NO_RESPONSIBLE_STORE = "none";
+
+export function sacResponsibleStoreLabel(item) {
+  if (!item) return "—";
+  if (item.noResponsibleStore) return "Nenhuma loja responsável";
+  return item.offenderStore?.label || item.suggestedOriginStore?.label || "—";
+}
 
 export function formatSacDate(value) {
   if (!value) return "—";

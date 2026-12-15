@@ -5,6 +5,7 @@ const { PrismaClient } = require('@prisma/client');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'sac-test-secret';
 const app = require('../app');
+const { maskCustomerName } = require('../controllers/sacController');
 const prisma = new PrismaClient();
 
 async function login(base, email, password) {
@@ -17,23 +18,35 @@ async function request(base, path, cookie, options = {}) {
   return fetch(`${base}${path}`, { ...options, headers: { cookie, ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) } });
 }
 
+test('maskCustomerName keeps only initials', () => {
+  assert.equal(maskCustomerName('Maria Silva'), 'M*** S***');
+  assert.equal(maskCustomerName('  ana  '), 'A***');
+});
+
 test('SAC enforces access and preserves the complete complaint audit workflow', async (t) => {
   const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const password = 'sac12345';
   const passwordHash = await bcrypt.hash(password, 4);
-  const [admin, creator, viewer, auditor] = await Promise.all([
+  const [storeA, storeB] = await Promise.all([
+    prisma.productionStore.create({ data: { sourceCode: `sac-a-${suffix}`, sourceName: `SAC A ${suffix}`, displayName: `Loja A ${suffix}`, active: true } }),
+    prisma.productionStore.create({ data: { sourceCode: `sac-b-${suffix}`, sourceName: `SAC B ${suffix}`, displayName: `Loja B ${suffix}`, active: true } })
+  ]);
+  const [admin, creator, viewer, auditor, storeUser, storeUserB, storeUserNoLink] = await Promise.all([
     prisma.user.create({ data: { name: 'Admin SAC', email: `admin-sac-${suffix}@test.local`, passwordHash, role: 'admin' } }),
     prisma.user.create({ data: { name: 'Cadastro SAC', email: `creator-sac-${suffix}@test.local`, passwordHash, role: 'reader' } }),
     prisma.user.create({ data: { name: 'Consulta SAC', email: `viewer-sac-${suffix}@test.local`, passwordHash, role: 'reader' } }),
-    prisma.user.create({ data: { name: 'Auditor SAC', email: `auditor-sac-${suffix}@test.local`, passwordHash, role: 'reader' } })
+    prisma.user.create({ data: { name: 'Auditor SAC', email: `auditor-sac-${suffix}@test.local`, passwordHash, role: 'reader' } }),
+    prisma.user.create({ data: { name: 'Loja SAC', email: `store-sac-${suffix}@test.local`, passwordHash, role: 'store', productionStoreId: storeA.id } }),
+    prisma.user.create({ data: { name: 'Loja B SAC', email: `store-b-sac-${suffix}@test.local`, passwordHash, role: 'store', productionStoreId: storeB.id } }),
+    prisma.user.create({ data: { name: 'Loja sem vínculo', email: `store-nolink-sac-${suffix}@test.local`, passwordHash, role: 'store' } })
   ]);
   const previousSettings = await prisma.sacSettings.findUnique({ where: { id: 1 } });
   await prisma.sacSettings.upsert({ where: { id: 1 }, update: { auditorUserId: auditor.id }, create: { id: 1, auditorUserId: auditor.id } });
   await prisma.sacAccess.createMany({ data: [{ userId: creator.id, canCreate: true, canView: false }, { userId: viewer.id, canCreate: false, canView: true }] });
   const optionRows = await Promise.all([
-    ['PROBLEM_TYPE', 'Produto'], ['LOCATION', 'Loja'], ['STORE', 'Matriz'], ['STORE', 'Eusébio'], ['OCCURRENCE_STATUS', 'Em andamento'], ['COMPLAINT_TYPE', 'Qualidade']
+    ['PROBLEM_TYPE', 'Produto'], ['LOCATION', 'Loja'], ['OCCURRENCE_STATUS', 'Em andamento'], ['COMPLAINT_TYPE', 'Qualidade']
   ].map(([category, label], position) => prisma.sacOption.create({ data: { category, label: `${label} ${suffix}`, normalizedLabel: `${normalize(label)} ${suffix}`, position } })));
-  const [problemType, location, purchaseStore, offenderStore, occurrenceStatus, complaintType] = optionRows;
+  const [problemType, location, occurrenceStatus, complaintType] = optionRows;
   const server = app.listen(0);
 
   t.after(async () => {
@@ -42,13 +55,20 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
     await prisma.sacAccess.deleteMany({ where: { userId: { in: [creator.id, viewer.id, auditor.id] } } });
     await prisma.sacOption.deleteMany({ where: { id: { in: optionRows.map((item) => item.id) } } });
     await prisma.sacSettings.update({ where: { id: 1 }, data: { auditorUserId: previousSettings?.auditorUserId || null } });
-    await prisma.user.deleteMany({ where: { id: { in: [admin.id, creator.id, viewer.id, auditor.id] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [admin.id, creator.id, viewer.id, auditor.id, storeUser.id, storeUserB.id, storeUserNoLink.id] } } });
+    await prisma.productionStore.deleteMany({ where: { id: { in: [storeA.id, storeB.id] } } });
     await prisma.$disconnect();
   });
 
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  const [adminCookie, creatorCookie, viewerCookie, auditorCookie] = await Promise.all([
-    login(base, admin.email, password), login(base, creator.email, password), login(base, viewer.email, password), login(base, auditor.email, password)
+  const [adminCookie, creatorCookie, viewerCookie, auditorCookie, storeCookie, storeCookieB, storeNoLinkCookie] = await Promise.all([
+    login(base, admin.email, password),
+    login(base, creator.email, password),
+    login(base, viewer.email, password),
+    login(base, auditor.email, password),
+    login(base, storeUser.email, password),
+    login(base, storeUserB.email, password),
+    login(base, storeUserNoLink.email, password)
   ]);
   const deniedSettings = await request(base, '/admin/sac-settings', creatorCookie);
   assert.equal(deniedSettings.status, 403);
@@ -57,11 +77,15 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   assert.equal((await (await request(base, '/sac/access', viewerCookie)).json()).hasAccess, true);
   assert.equal((await (await request(base, '/sac/capabilities', auditorCookie)).json()).canAudit, true);
 
+  const optionsPayload = await (await request(base, '/sac/options', creatorCookie)).json();
+  assert.equal(Array.isArray(optionsPayload.STORE), true);
+  assert.equal(optionsPayload.STORE.some((item) => item.id === storeA.id), true);
+
   const payload = {
-    customerName: 'Cliente Teste', occurrenceDate: '2026-11-17', problemTypeId: problemType.id, locationId: location.id,
-    purchaseStoreId: purchaseStore.id, suggestedOriginStoreId: purchaseStore.id, occurrenceStatusId: occurrenceStatus.id,
+    customerName: 'Maria Silva', occurrenceDate: '2026-11-17', problemTypeId: problemType.id, locationId: location.id,
+    purchaseStoreId: storeA.id, suggestedOriginStoreId: storeA.id, occurrenceStatusId: occurrenceStatus.id,
     complaintText: 'Produto entregue fora do padrão.', complaintTypeId: complaintType.id, actionTaken: 'Cliente atendido e orientado.',
-    treatmentOwner: 'SAC', observation: '', resolution: 'Troca solicitada.'
+    treatmentOwner: 'SAC', observation: 'Observação interna sensível', resolution: 'Troca solicitada.'
   };
   const deniedCreate = await request(base, '/sac/complaints', viewerCookie, { method: 'POST', body: JSON.stringify(payload) });
   assert.equal(deniedCreate.status, 403);
@@ -92,6 +116,10 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   const corrected = await request(base, `/sac/complaints/${complaint.id}`, creatorCookie, { method: 'PUT', body: JSON.stringify({ ...payload, actionTaken: 'Cliente atendido, orientado e troca autorizada.' }) });
   assert.equal(corrected.status, 200, await corrected.clone().text());
   assert.equal((await request(base, `/sac/complaints/${complaint.id}/submit`, creatorCookie, { method: 'POST' })).status, 200);
+  const resubmitted = await (await request(base, `/sac/complaints/${complaint.id}`, viewerCookie)).json();
+  assert.equal(resubmitted.offenderStoreId, null);
+  assert.equal(resubmitted.noResponsibleStore, false);
+
   const secondCreated = await request(base, '/sac/complaints', creatorCookie, { method: 'POST', body: JSON.stringify({ ...payload, customerName: 'Segunda Cliente' }) });
   const secondComplaint = await secondCreated.json();
   assert.equal((await request(base, `/sac/complaints/${secondComplaint.id}/submit`, creatorCookie, { method: 'POST' })).status, 200);
@@ -111,9 +139,12 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   const deletedPending = await request(base, `/sac/complaints/${secondComplaint.id}`, creatorCookie, { method: 'DELETE' });
   assert.equal(deletedPending.status, 204, await deletedPending.clone().text());
   assert.equal((await request(base, `/sac/complaints/${secondComplaint.id}`, creatorCookie)).status, 404);
+
   const missingStore = await request(base, `/sac/complaints/${complaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({}) });
   assert.equal(missingStore.status, 400);
-  const audited = await request(base, `/sac/complaints/${complaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ offenderStoreId: offenderStore.id, reason: 'Origem confirmada.' }) });
+  const bothChoices = await request(base, `/sac/complaints/${complaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ offenderStoreId: storeB.id, noResponsibleStore: true }) });
+  assert.equal(bothChoices.status, 400);
+  const audited = await request(base, `/sac/complaints/${complaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ offenderStoreId: storeB.id, reason: 'Origem confirmada.' }) });
   assert.equal(audited.status, 200, await audited.clone().text());
   assert.equal((await audited.json()).workflowStatus, 'AUDITADA');
   const auditedDelete = await request(base, `/sac/complaints/${complaint.id}`, creatorCookie, { method: 'DELETE' });
@@ -125,11 +156,61 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   const detail = await request(base, `/sac/complaints/${complaint.id}`, viewerCookie);
   const detailPayload = await detail.json();
   assert.deepEqual(detailPayload.history.map((entry) => entry.action).reverse(), ['CRIADA', 'ENVIADA', 'EDITADA', 'DEVOLVIDA', 'EDITADA', 'REENVIADA', 'AUDITADA']);
-  assert.equal(detailPayload.offenderStore.id, offenderStore.id);
+  assert.equal(detailPayload.offenderStore.id, storeB.id);
+  assert.equal(detailPayload.offenderStore.label, storeB.displayName);
+
+  const noneComplaintCreated = await request(base, '/sac/complaints', creatorCookie, { method: 'POST', body: JSON.stringify({ ...payload, customerName: 'Cliente Sem Loja', occurrenceDate: '2026-11-18' }) });
+  assert.equal(noneComplaintCreated.status, 201, await noneComplaintCreated.clone().text());
+  const noneComplaint = await noneComplaintCreated.json();
+  assert.equal((await request(base, `/sac/complaints/${noneComplaint.id}/submit`, creatorCookie, { method: 'POST' })).status, 200);
+  const auditedNone = await request(base, `/sac/complaints/${noneComplaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ noResponsibleStore: true }) });
+  assert.equal(auditedNone.status, 200, await auditedNone.clone().text());
+  const nonePayload = await auditedNone.json();
+  assert.equal(nonePayload.noResponsibleStore, true);
+  assert.equal(nonePayload.offenderStoreId, null);
+
   const deactivated = await request(base, `/admin/sac-options/${complaintType.id}`, adminCookie, { method: 'PUT', body: JSON.stringify({ active: false }) });
   assert.equal(deactivated.status, 200, await deactivated.clone().text());
   const preserved = await request(base, `/sac/complaints/${complaint.id}`, viewerCookie);
   assert.equal((await preserved.json()).complaintType.label, complaintType.label);
+
+  const storeDeniedNoLink = await request(base, '/sac/my-store/complaints', storeNoLinkCookie);
+  assert.equal(storeDeniedNoLink.status, 403);
+  const storeDeniedCreator = await request(base, '/sac/my-store/complaints', creatorCookie);
+  assert.equal(storeDeniedCreator.status, 403);
+
+  const storeListA = await request(base, '/sac/my-store/complaints?dateFrom=2026-11-01&dateTo=2026-11-30', storeCookie);
+  assert.equal(storeListA.status, 200, await storeListA.clone().text());
+  const storeListAPayload = await storeListA.json();
+  assert.equal(storeListAPayload.items.some((item) => item.id === complaint.id), false);
+  assert.equal(storeListAPayload.items.some((item) => item.id === noneComplaint.id), false);
+
+  const storeListB = await request(base, '/sac/my-store/complaints?dateFrom=2026-11-01&dateTo=2026-11-30', storeCookieB);
+  assert.equal(storeListB.status, 200, await storeListB.clone().text());
+  const storeListBPayload = await storeListB.json();
+  assert.equal(storeListBPayload.items.some((item) => item.id === complaint.id), true);
+  assert.equal(storeListBPayload.items.some((item) => item.id === noneComplaint.id), false);
+  const storeItem = storeListBPayload.items.find((item) => item.id === complaint.id);
+  assert.equal(storeItem.customerName, 'M*** S***');
+  assert.equal(Object.prototype.hasOwnProperty.call(storeItem, 'observation'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(storeItem, 'history'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(storeItem, 'createdBy'), false);
+
+  const storeDetail = await request(base, `/sac/my-store/complaints/${complaint.id}`, storeCookieB);
+  assert.equal(storeDetail.status, 200, await storeDetail.clone().text());
+  const storeDetailPayload = await storeDetail.json();
+  assert.equal(storeDetailPayload.customerName, 'M*** S***');
+  assert.equal(Object.prototype.hasOwnProperty.call(storeDetailPayload, 'observation'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(storeDetailPayload, 'history'), false);
+
+  const storeDetailWrongStore = await request(base, `/sac/my-store/complaints/${complaint.id}`, storeCookie);
+  assert.equal(storeDetailWrongStore.status, 404);
+  const storeDetailNone = await request(base, `/sac/my-store/complaints/${noneComplaint.id}`, storeCookieB);
+  assert.equal(storeDetailNone.status, 404);
+
+  const filteredNone = await request(base, `/sac/complaints?offenderStoreId=none&workflowStatus=AUDITADA&pageSize=50`, viewerCookie);
+  assert.equal(filteredNone.status, 200, await filteredNone.clone().text());
+  assert.equal((await filteredNone.json()).items.some((item) => item.id === noneComplaint.id), true);
 });
 
 function normalize(value) {

@@ -251,21 +251,18 @@ model SacAccess {
 }
 
 model SacOption {
-  id                       Int            @id @default(autoincrement())
-  category                 String
-  label                    String
-  normalizedLabel          String
-  active                   Boolean        @default(true)
-  position                 Int            @default(0)
-  createdAt                DateTime       @default(now())
-  updatedAt                DateTime       @updatedAt
-  complaintsProblemType    SacComplaint[] @relation("SacProblemType")
-  complaintsLocation       SacComplaint[] @relation("SacLocation")
-  complaintsPurchaseStore  SacComplaint[] @relation("SacPurchaseStore")
-  complaintsSuggestedStore SacComplaint[] @relation("SacSuggestedOriginStore")
-  complaintsOffenderStore  SacComplaint[] @relation("SacOffenderStore")
-  complaintsStatus         SacComplaint[] @relation("SacOccurrenceStatus")
-  complaintsType           SacComplaint[] @relation("SacComplaintType")
+  id                    Int            @id @default(autoincrement())
+  category              String
+  label                 String
+  normalizedLabel       String
+  active                Boolean        @default(true)
+  position              Int            @default(0)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  complaintsProblemType SacComplaint[] @relation("SacProblemType")
+  complaintsLocation    SacComplaint[] @relation("SacLocation")
+  complaintsStatus      SacComplaint[] @relation("SacOccurrenceStatus")
+  complaintsType        SacComplaint[] @relation("SacComplaintType")
 
   @@unique([category, normalizedLabel])
   @@index([category, active, position])
@@ -280,6 +277,7 @@ model SacComplaint {
   purchaseStoreId        Int
   suggestedOriginStoreId Int
   offenderStoreId        Int?
+  noResponsibleStore     Boolean               @default(false)
   occurrenceStatusId     Int
   complaintText          String
   complaintTypeId        Int
@@ -296,9 +294,9 @@ model SacComplaint {
   updatedAt              DateTime              @updatedAt
   problemType            SacOption             @relation("SacProblemType", fields: [problemTypeId], references: [id], onDelete: Restrict)
   location               SacOption             @relation("SacLocation", fields: [locationId], references: [id], onDelete: Restrict)
-  purchaseStore          SacOption             @relation("SacPurchaseStore", fields: [purchaseStoreId], references: [id], onDelete: Restrict)
-  suggestedOriginStore   SacOption             @relation("SacSuggestedOriginStore", fields: [suggestedOriginStoreId], references: [id], onDelete: Restrict)
-  offenderStore          SacOption?            @relation("SacOffenderStore", fields: [offenderStoreId], references: [id], onDelete: Restrict)
+  purchaseStore          ProductionStore       @relation("SacPurchaseStore", fields: [purchaseStoreId], references: [id], onDelete: Restrict)
+  suggestedOriginStore   ProductionStore       @relation("SacSuggestedOriginStore", fields: [suggestedOriginStoreId], references: [id], onDelete: Restrict)
+  offenderStore          ProductionStore?      @relation("SacOffenderStore", fields: [offenderStoreId], references: [id], onDelete: Restrict)
   occurrenceStatus       SacOption             @relation("SacOccurrenceStatus", fields: [occurrenceStatusId], references: [id], onDelete: Restrict)
   complaintType          SacOption             @relation("SacComplaintType", fields: [complaintTypeId], references: [id], onDelete: Restrict)
   createdBy              User                  @relation("SacComplaintCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
@@ -312,6 +310,7 @@ model SacComplaint {
   @@index([offenderStoreId, occurrenceDate])
   @@index([problemTypeId, occurrenceDate])
   @@index([complaintTypeId, occurrenceDate])
+  @@index([noResponsibleStore, offenderStoreId, workflowStatus])
 }
 
 model SacComplaintHistory {
@@ -452,21 +451,24 @@ model ProductionConversion {
 }
 
 model ProductionStore {
-  id              Int                       @id @default(autoincrement())
-  sourceCode      String                    @unique
-  sourceName      String
-  displayName     String
-  active          Boolean                   @default(true)
-  tableReservationsEnabled Boolean          @default(false)
-  createdAt       DateTime                  @default(now())
-  updatedAt       DateTime                  @updatedAt
-  routes          ProductionStoreRoute[]
-  planningStores  ProductionPlanningStore[]
-  users           User[]                    @relation("UserProductionStore")
-  stockCounts     StockCount[]
-  formSubmissions FormSubmission[]
-  restaurantTables RestaurantTable[]
-  tableReservations TableReservation[]
+  id                       Int                       @id @default(autoincrement())
+  sourceCode               String                    @unique
+  sourceName               String
+  displayName              String
+  active                   Boolean                   @default(true)
+  tableReservationsEnabled Boolean                   @default(false)
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  routes                   ProductionStoreRoute[]
+  planningStores           ProductionPlanningStore[]
+  users                    User[]                    @relation("UserProductionStore")
+  stockCounts              StockCount[]
+  formSubmissions          FormSubmission[]
+  restaurantTables         RestaurantTable[]
+  tableReservations        TableReservation[]
+  sacPurchaseComplaints    SacComplaint[]            @relation("SacPurchaseStore")
+  sacSuggestedComplaints   SacComplaint[]            @relation("SacSuggestedOriginStore")
+  sacOffenderComplaints    SacComplaint[]            @relation("SacOffenderStore")
 
   @@index([active, displayName])
 }
