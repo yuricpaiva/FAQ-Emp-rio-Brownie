@@ -11,7 +11,8 @@ export const sacHistoryLabels = {
   ENVIADA: "Enviada para auditoria",
   DEVOLVIDA: "Devolvida para correção",
   REENVIADA: "Reenviada para auditoria",
-  AUDITADA: "Auditoria concluída"
+  AUDITADA: "Auditoria concluída",
+  REAUDITADA: "Auditoria corrigida"
 };
 
 export const sacOptionCategories = [

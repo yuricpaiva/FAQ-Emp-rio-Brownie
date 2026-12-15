@@ -415,13 +415,17 @@ const auditComplaint = handleAction(async (req, res) => {
   ensureAuditor(req);
   const id = parseId(req.params.id);
   const item = await accessibleComplaint(id);
-  if (item.workflowStatus !== 'PENDENTE_AUDITORIA') fail(409, 'Somente reclamações pendentes podem ser auditadas.');
+  const isCorrection = item.workflowStatus === 'AUDITADA';
+  if (item.workflowStatus !== 'PENDENTE_AUDITORIA' && !isCorrection) {
+    fail(409, 'Somente reclamações pendentes ou já auditadas podem ser auditadas.');
+  }
   const { noResponsibleStore, offenderStoreId } = parseAuditStoreChoice(req.body);
   if (offenderStoreId) {
     const store = await prisma.productionStore.findFirst({ where: { id: offenderStoreId, active: true } });
     if (!store) fail(400, 'Selecione uma loja responsável ativa.');
   }
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  const previousOffenderStoreId = isCorrection ? item.offenderStoreId : item.suggestedOriginStoreId;
   const updated = await prisma.$transaction(async (tx) => {
     const saved = await tx.sacComplaint.update({
       where: { id },
@@ -438,10 +442,10 @@ const auditComplaint = handleAction(async (req, res) => {
       data: {
         complaintId: id,
         actorId: req.user.id,
-        action: 'AUDITADA',
+        action: isCorrection ? 'REAUDITADA' : 'AUDITADA',
         reason,
         changesJson: JSON.stringify({
-          offenderStoreId: { from: item.suggestedOriginStoreId, to: offenderStoreId },
+          offenderStoreId: { from: previousOffenderStoreId, to: offenderStoreId },
           noResponsibleStore: { from: item.noResponsibleStore, to: noResponsibleStore }
         })
       }

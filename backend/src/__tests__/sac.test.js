@@ -150,14 +150,25 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   const auditedDelete = await request(base, `/sac/complaints/${complaint.id}`, creatorCookie, { method: 'DELETE' });
   assert.equal(auditedDelete.status, 409);
 
+  const reaudited = await request(base, `/sac/complaints/${complaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ offenderStoreId: storeA.id, reason: 'Loja responsável corrigida.' }) });
+  assert.equal(reaudited.status, 200, await reaudited.clone().text());
+  const reauditedPayload = await reaudited.json();
+  assert.equal(reauditedPayload.workflowStatus, 'AUDITADA');
+  assert.equal(reauditedPayload.offenderStore.id, storeA.id);
+  assert.equal(reauditedPayload.noResponsibleStore, false);
+
   const filtered = await request(base, '/sac/complaints?workflowStatus=AUDITADA&pageSize=50', viewerCookie);
   assert.equal(filtered.status, 200, await filtered.clone().text());
   assert.equal((await filtered.json()).items.some((item) => item.id === complaint.id), true);
   const detail = await request(base, `/sac/complaints/${complaint.id}`, viewerCookie);
   const detailPayload = await detail.json();
-  assert.deepEqual(detailPayload.history.map((entry) => entry.action).reverse(), ['CRIADA', 'ENVIADA', 'EDITADA', 'DEVOLVIDA', 'EDITADA', 'REENVIADA', 'AUDITADA']);
-  assert.equal(detailPayload.offenderStore.id, storeB.id);
-  assert.equal(detailPayload.offenderStore.label, storeB.displayName);
+  assert.deepEqual(detailPayload.history.map((entry) => entry.action).reverse(), ['CRIADA', 'ENVIADA', 'EDITADA', 'DEVOLVIDA', 'EDITADA', 'REENVIADA', 'AUDITADA', 'REAUDITADA']);
+  assert.equal(detailPayload.offenderStore.id, storeA.id);
+  assert.equal(detailPayload.offenderStore.label, storeA.displayName);
+  const reauditEntry = detailPayload.history.find((entry) => entry.action === 'REAUDITADA');
+  assert.equal(reauditEntry.reason, 'Loja responsável corrigida.');
+  assert.equal(reauditEntry.changes.offenderStoreId.from, storeB.id);
+  assert.equal(reauditEntry.changes.offenderStoreId.to, storeA.id);
 
   const noneComplaintCreated = await request(base, '/sac/complaints', creatorCookie, { method: 'POST', body: JSON.stringify({ ...payload, customerName: 'Cliente Sem Loja', occurrenceDate: '2026-11-18' }) });
   assert.equal(noneComplaintCreated.status, 201, await noneComplaintCreated.clone().text());
@@ -168,6 +179,22 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   const nonePayload = await auditedNone.json();
   assert.equal(nonePayload.noResponsibleStore, true);
   assert.equal(nonePayload.offenderStoreId, null);
+  const reauditedNone = await request(base, `/sac/complaints/${noneComplaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ offenderStoreId: storeB.id, reason: 'Passou a ter loja responsável.' }) });
+  assert.equal(reauditedNone.status, 200, await reauditedNone.clone().text());
+  const reauditedNonePayload = await reauditedNone.json();
+  assert.equal(reauditedNonePayload.workflowStatus, 'AUDITADA');
+  assert.equal(reauditedNonePayload.noResponsibleStore, false);
+  assert.equal(reauditedNonePayload.offenderStore.id, storeB.id);
+  const backToNone = await request(base, `/sac/complaints/${noneComplaint.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ noResponsibleStore: true }) });
+  assert.equal(backToNone.status, 200, await backToNone.clone().text());
+  assert.equal((await backToNone.json()).noResponsibleStore, true);
+
+  const draftCreated = await request(base, '/sac/complaints', creatorCookie, { method: 'POST', body: JSON.stringify({ ...payload, customerName: 'Cliente Rascunho' }) });
+  assert.equal(draftCreated.status, 201, await draftCreated.clone().text());
+  const draft = await draftCreated.json();
+  assert.equal(draft.workflowStatus, 'RASCUNHO');
+  const draftAudit = await request(base, `/sac/complaints/${draft.id}/audit`, auditorCookie, { method: 'POST', body: JSON.stringify({ offenderStoreId: storeA.id }) });
+  assert.equal(draftAudit.status, 409);
 
   const deactivated = await request(base, `/admin/sac-options/${complaintType.id}`, adminCookie, { method: 'PUT', body: JSON.stringify({ active: false }) });
   assert.equal(deactivated.status, 200, await deactivated.clone().text());
@@ -182,28 +209,28 @@ test('SAC enforces access and preserves the complete complaint audit workflow', 
   const storeListA = await request(base, '/sac/my-store/complaints?dateFrom=2026-11-01&dateTo=2026-11-30', storeCookie);
   assert.equal(storeListA.status, 200, await storeListA.clone().text());
   const storeListAPayload = await storeListA.json();
-  assert.equal(storeListAPayload.items.some((item) => item.id === complaint.id), false);
+  assert.equal(storeListAPayload.items.some((item) => item.id === complaint.id), true);
   assert.equal(storeListAPayload.items.some((item) => item.id === noneComplaint.id), false);
-
-  const storeListB = await request(base, '/sac/my-store/complaints?dateFrom=2026-11-01&dateTo=2026-11-30', storeCookieB);
-  assert.equal(storeListB.status, 200, await storeListB.clone().text());
-  const storeListBPayload = await storeListB.json();
-  assert.equal(storeListBPayload.items.some((item) => item.id === complaint.id), true);
-  assert.equal(storeListBPayload.items.some((item) => item.id === noneComplaint.id), false);
-  const storeItem = storeListBPayload.items.find((item) => item.id === complaint.id);
+  const storeItem = storeListAPayload.items.find((item) => item.id === complaint.id);
   assert.equal(storeItem.customerName, 'M*** S***');
   assert.equal(Object.prototype.hasOwnProperty.call(storeItem, 'observation'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(storeItem, 'history'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(storeItem, 'createdBy'), false);
 
-  const storeDetail = await request(base, `/sac/my-store/complaints/${complaint.id}`, storeCookieB);
+  const storeListB = await request(base, '/sac/my-store/complaints?dateFrom=2026-11-01&dateTo=2026-11-30', storeCookieB);
+  assert.equal(storeListB.status, 200, await storeListB.clone().text());
+  const storeListBPayload = await storeListB.json();
+  assert.equal(storeListBPayload.items.some((item) => item.id === complaint.id), false);
+  assert.equal(storeListBPayload.items.some((item) => item.id === noneComplaint.id), false);
+
+  const storeDetail = await request(base, `/sac/my-store/complaints/${complaint.id}`, storeCookie);
   assert.equal(storeDetail.status, 200, await storeDetail.clone().text());
   const storeDetailPayload = await storeDetail.json();
   assert.equal(storeDetailPayload.customerName, 'M*** S***');
   assert.equal(Object.prototype.hasOwnProperty.call(storeDetailPayload, 'observation'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(storeDetailPayload, 'history'), false);
 
-  const storeDetailWrongStore = await request(base, `/sac/my-store/complaints/${complaint.id}`, storeCookie);
+  const storeDetailWrongStore = await request(base, `/sac/my-store/complaints/${complaint.id}`, storeCookieB);
   assert.equal(storeDetailWrongStore.status, 404);
   const storeDetailNone = await request(base, `/sac/my-store/complaints/${noneComplaint.id}`, storeCookieB);
   assert.equal(storeDetailNone.status, 404);

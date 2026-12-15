@@ -89,6 +89,7 @@
 .sac-audit { background: #f8eee5; }
 .sac-audit__heading p { margin: -.55rem 0 1rem; color: var(--text-soft); }
 .sac-audit__columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.sac-audit__columns--single { grid-template-columns: minmax(0,1fr); max-width: 32rem; }
 .sac-audit form { display: grid; align-content: start; gap: .8rem; padding: 1rem; border-radius: 12px; background: #fffaf5; }
 .sac-audit h3 { margin: 0; font-size: .95rem; }
 .sac-return-button { color: var(--danger); }
