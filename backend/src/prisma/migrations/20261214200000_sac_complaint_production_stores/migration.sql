@@ -1,11 +1,13 @@
 -- SacComplaint store FKs: SacOption(STORE) -> ProductionStore
--- Mapping overrides (edit convert-sac-stores.js MANUAL_LABEL_MAP and keep these CASE arms in sync):
---   'casa eb'  -> ProductionStore.displayName = 'Matriz'
---   'matriz'   -> 'Matriz'
---   'parangaba'-> 'Parangaba'
---   'eusebio'  -> 'Eusébio'
---   'iguatemi' -> 'Iguatemi'
--- "Nenhuma"/"N/A"/"Sem loja" -> offenderStoreId NULL + noResponsibleStore = 1
+-- Mapping is case-insensitive on ProductionStore.displayName.
+-- Manual aliases (keep in sync with convert-sac-stores.js MANUAL_LABEL_MAP):
+--   casa eb            -> Matriz / MATRIZ
+--   frederico          -> Frederico Borges / FREDERICO BORGES
+--   sul                -> Loja Sul / LOJA SUL
+--   riomar fortaleza   -> Riomar / RIOMAR
+--   pk                 -> Riomar PK / RIOMAR PK
+-- None-like labels (offenderStoreId NULL + noResponsibleStore = 1):
+--   nenhuma, n/a, sem loja, nao informada, cliente, ...
 -- Legacy SacOption STORE rows are preserved for validation.
 
 PRAGMA defer_foreign_keys=ON;
@@ -56,56 +58,64 @@ INSERT INTO "_sac_store_map" ("sacOptionId", "productionStoreId", "isNone")
 SELECT
     so."id",
     CASE
-        WHEN so."normalizedLabel" IN ('nenhuma', 'nenhuma loja', 'nenhuma loja responsavel', 'n/a', 'na', 'sem loja', 'nenhum', 'none')
-            THEN NULL
-        WHEN so."normalizedLabel" = 'casa eb'
-            THEN (
-                SELECT ps."id" FROM "ProductionStore" ps
-                WHERE ps."displayName" = 'Matriz'
-                ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
-                LIMIT 1
-            )
-        WHEN so."normalizedLabel" = 'matriz'
-            THEN (
-                SELECT ps."id" FROM "ProductionStore" ps
-                WHERE ps."displayName" = 'Matriz'
-                ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
-                LIMIT 1
-            )
-        WHEN so."normalizedLabel" = 'parangaba'
-            THEN (
-                SELECT ps."id" FROM "ProductionStore" ps
-                WHERE ps."displayName" = 'Parangaba'
-                ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
-                LIMIT 1
-            )
-        WHEN so."normalizedLabel" = 'eusebio'
-            THEN (
-                SELECT ps."id" FROM "ProductionStore" ps
-                WHERE ps."displayName" = 'Eusébio'
-                ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
-                LIMIT 1
-            )
-        WHEN so."normalizedLabel" = 'iguatemi'
-            THEN (
-                SELECT ps."id" FROM "ProductionStore" ps
-                WHERE ps."displayName" = 'Iguatemi'
-                ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
-                LIMIT 1
-            )
+        WHEN so."normalizedLabel" IN (
+            'nenhuma', 'nenhuma loja', 'nenhuma loja responsavel', 'n/a', 'na', 'sem loja', 'nenhum', 'none',
+            'nao informada', 'nao informado', 'cliente'
+        ) THEN NULL
+        WHEN so."normalizedLabel" = 'casa eb' THEN (
+            SELECT ps."id" FROM "ProductionStore" ps
+            WHERE lower(ps."displayName") IN ('matriz')
+            ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
+            LIMIT 1
+        )
+        WHEN so."normalizedLabel" = 'frederico' THEN (
+            SELECT ps."id" FROM "ProductionStore" ps
+            WHERE lower(ps."displayName") IN ('frederico borges', 'frederico')
+            ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
+            LIMIT 1
+        )
+        WHEN so."normalizedLabel" = 'sul' THEN (
+            SELECT ps."id" FROM "ProductionStore" ps
+            WHERE lower(ps."displayName") IN ('loja sul', 'sul')
+            ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
+            LIMIT 1
+        )
+        WHEN so."normalizedLabel" IN ('riomar fortaleza', 'riomar') THEN (
+            SELECT ps."id" FROM "ProductionStore" ps
+            WHERE lower(ps."displayName") IN ('riomar', 'riomar fortaleza')
+            ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
+            LIMIT 1
+        )
+        WHEN so."normalizedLabel" = 'pk' THEN (
+            SELECT ps."id" FROM "ProductionStore" ps
+            WHERE lower(ps."displayName") IN ('riomar pk', 'pk')
+            ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
+            LIMIT 1
+        )
+        WHEN so."normalizedLabel" = 'joquei' THEN (
+            SELECT ps."id" FROM "ProductionStore" ps
+            WHERE lower(replace(replace(ps."displayName", 'ó','o'), 'Ó','o')) IN ('joquei')
+               OR lower(ps."displayName") = 'joquei'
+            ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
+            LIMIT 1
+        )
         ELSE (
             SELECT ps."id" FROM "ProductionStore" ps
-            WHERE lower(
-                replace(replace(replace(replace(replace(replace(replace(replace(ps."displayName", 'á','a'), 'à','a'), 'ã','a'), 'â','a'), 'é','e'), 'ê','e'), 'í','i'), 'ó','o')
-            ) = so."normalizedLabel"
-               OR lower(ps."displayName") = so."normalizedLabel"
+            WHERE lower(ps."displayName") = so."normalizedLabel"
+               OR lower(
+                    replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(
+                        ps."displayName",
+                        'á','a'), 'à','a'), 'ã','a'), 'â','a'), 'é','e'), 'ê','e'), 'í','i'), 'ó','o'), 'ú','u'), 'ç','c')
+               ) = so."normalizedLabel"
             ORDER BY CASE WHEN ps."active" = 1 THEN 0 ELSE 1 END, ps."id"
             LIMIT 1
         )
     END,
     CASE
-        WHEN so."normalizedLabel" IN ('nenhuma', 'nenhuma loja', 'nenhuma loja responsavel', 'n/a', 'na', 'sem loja', 'nenhum', 'none')
-            THEN 1
+        WHEN so."normalizedLabel" IN (
+            'nenhuma', 'nenhuma loja', 'nenhuma loja responsavel', 'n/a', 'na', 'sem loja', 'nenhum', 'none',
+            'nao informada', 'nao informado', 'cliente'
+        ) THEN 1
         ELSE 0
     END
 FROM "SacOption" so
@@ -147,7 +157,6 @@ LEFT JOIN "_sac_store_map" purchase_map ON purchase_map."sacOptionId" = c."purch
 LEFT JOIN "_sac_store_map" suggested_map ON suggested_map."sacOptionId" = c."suggestedOriginStoreId"
 LEFT JOIN "_sac_store_map" offender_map ON offender_map."sacOptionId" = c."offenderStoreId";
 
--- Persist a migration report for operators (unmapped store options / complaints).
 CREATE TABLE IF NOT EXISTS "SacStoreMigrationReport" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "kind" TEXT NOT NULL,

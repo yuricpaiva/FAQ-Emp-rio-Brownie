@@ -21,7 +21,13 @@ const MANUAL_LABEL_MAP = {
   matriz: 'Matriz',
   parangaba: 'Parangaba',
   eusebio: 'Eusébio',
-  iguatemi: 'Iguatemi'
+  iguatemi: 'Iguatemi',
+  frederico: 'Frederico Borges',
+  sul: 'Loja Sul',
+  'riomar fortaleza': 'Riomar',
+  riomar: 'Riomar',
+  pk: 'Riomar PK',
+  joquei: 'Joquei'
 };
 
 const NONE_LABELS = new Set([
@@ -32,7 +38,10 @@ const NONE_LABELS = new Set([
   'na',
   'sem loja',
   'nenhum',
-  'none'
+  'none',
+  'nao informada',
+  'nao informado',
+  'cliente'
 ]);
 
 function normalizeLabel(value) {
