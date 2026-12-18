@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import './index.css';
-import './styles/sidebar.css';
+import './styles/topnav.css';
 import './styles/settings.css';
 import './styles/purchases.css';
 import './styles/sac.css';

@@ -1,0 +1,226 @@
+.topnav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: #3f2418;
+  color: #f4eee7;
+}
+
+.topnav__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 0 14px 0 16px;
+}
+
+.topnav__brand {
+  display: grid;
+  flex: 0 0 auto;
+  line-height: 1.05;
+  color: #fff;
+  text-decoration: none;
+}
+
+.topnav__brand span {
+  color: #d1bfb6;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.topnav__brand strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.topnav__links {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.topnav__link,
+.topnav__account-button,
+.topnav__menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 58px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: #e0d4ce;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.topnav__link:hover,
+.topnav__account-button:hover,
+.topnav__menu-button:hover { color: #fff; }
+
+.topnav__link.is-current {
+  color: #fff;
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 #f4eee7;
+}
+
+.topnav__link:focus-visible,
+.topnav__account-button:focus-visible,
+.topnav__menu-button:focus-visible,
+.topnav__option:focus-visible {
+  outline: 2px solid #e4c6b5;
+  outline-offset: -2px;
+}
+
+.topnav__chevron { transition: transform 140ms ease; }
+.topnav__chevron.is-open { transform: rotate(180deg); }
+.topnav__group,
+.topnav__account { position: relative; }
+
+.topnav__tools {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
+}
+
+.topnav__menu-button { display: none; }
+
+.topnav__name {
+  max-width: 140px;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topnav__avatar {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.topnav__avatar--fallback {
+  display: grid;
+  place-items: center;
+  background: #f4eee7;
+  color: #3f2418;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.topnav__browninho {
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  -webkit-mask: url("/browninho-nav.png") center / contain no-repeat;
+  mask: url("/browninho-nav.png") center / contain no-repeat;
+}
+
+.topnav__icon,
+.topnav__category-icon { width: 15px; height: 15px; flex: 0 0 15px; }
+.topnav__category-icon { object-fit: contain; }
+
+.topnav__menu,
+.topnav__sheet {
+  z-index: 41;
+  padding: 6px;
+  border: 1px solid rgba(63, 36, 24, .14);
+  border-radius: 10px;
+  background: #f4eee7;
+  box-shadow: 0 16px 36px rgba(63, 36, 24, .16);
+  color: #42281d;
+}
+
+.topnav__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(320px, 80vw);
+  max-height: min(70vh, 420px);
+  overflow: auto;
+}
+
+.topnav__menu--account { left: auto; right: 0; min-width: 180px; }
+
+.topnav__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: transparent;
+  box-shadow: inset 3px 0 0 #3f2418;
+  color: #42281d;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.topnav__option .topnav__icon,
+.topnav__option .topnav__category-icon,
+.topnav__option .topnav__browninho { color: #73574b; }
+
+.topnav__option:hover,
+.topnav__option.is-on { background: #fffaf5; }
+
+.topnav__empty {
+  display: block;
+  padding: 8px 12px;
+  color: #73574b;
+  font-size: 13px;
+}
+
+.topnav__sheet {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 10px;
+  left: 10px;
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+}
+
+.topnav__sheet h2 {
+  margin: 8px 10px 2px;
+  color: #3f2418;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.topnav__overlay {
+  position: fixed;
+  z-index: 30;
+  inset: 58px 0 0;
+  border: 0;
+  background: rgba(35, 20, 14, .42);
+  cursor: pointer;
+}
+
+.topnav .notification-bell {
+  color: #f4eee7;
+}
+
+@media (max-width: 720px) {
+  .topnav__links,
+  .topnav__name { display: none; }
+  .topnav__menu-button { display: inline-flex; width: 44px; justify-content: center; padding: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topnav__chevron { transition: none; }
+}

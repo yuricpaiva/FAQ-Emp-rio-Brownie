@@ -6,7 +6,7 @@ import PurchasesAccessRoute from "./components/PurchasesAccessRoute";
 import SacAccessRoute from "./components/SacAccessRoute";
 import TableReservationsAccessRoute from "./components/TableReservationsAccessRoute";
 import PwaManager from "./components/PwaManager";
-import Sidebar from "./components/Sidebar";
+import TopNav from "./components/TopNav";
 import { SystemNotificationProvider } from "./components/SystemNotification";
 import { PURCHASE_ALLOWED_ROLES } from "./constants/purchaseAccess";
 
@@ -169,7 +169,7 @@ function App() {
     ) : (
     <>
       <div className="app-shell">
-        <Sidebar />
+        <TopNav />
         <main className={contentClassName}>
           <div className={innerClassName}>
             <AppRoutes />

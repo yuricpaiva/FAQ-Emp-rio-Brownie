@@ -16,7 +16,7 @@ function relativeTime(value) {
   return new Date(value).toLocaleDateString("pt-BR");
 }
 
-function NotificationBell({ variant = "icon" }) {
+function NotificationBell({ variant = "icon", onOpenChange, dismissSignal = 0 }) {
   const navigate = useNavigate();
   const navigationVariant = variant === "navigation";
   const triggerRef = useRef(null);
@@ -55,6 +55,9 @@ function NotificationBell({ variant = "icon" }) {
       if (!quiet) setLoading(false);
     }
   }, []);
+
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
+  useEffect(() => { if (dismissSignal) setOpen(false); }, [dismissSignal]);
 
   useEffect(() => {
     load();
