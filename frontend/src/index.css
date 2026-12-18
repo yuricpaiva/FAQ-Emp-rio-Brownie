@@ -819,10 +819,10 @@ img {
 
 .pwa-banner {
   position: fixed;
-  top: 0.85rem;
+  top: calc(58px + 0.85rem);
   right: max(1.5rem, calc((100vw - 1460px) / 2));
   bottom: auto;
-  left: calc(280px + max(1.5rem, calc((100vw - 1460px) / 2)));
+  left: max(1.5rem, calc((100vw - 1460px) / 2));
   z-index: 9000;
   width: auto;
   min-height: 58px;
@@ -839,11 +839,6 @@ img {
   box-shadow: 0 14px 32px rgba(63, 36, 24, 0.28);
   animation: pwa-notification-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
-}
-
-body:has(.sidebar--collapsed) .pwa-banner {
-  right: max(1.5rem, calc((100vw - 1268px) / 2));
-  left: calc(88px + max(1.5rem, calc((100vw - 1268px) / 2)));
 }
 
 .pwa-banner > div:first-child {
@@ -915,22 +910,13 @@ body:has(.sidebar--collapsed) .pwa-banner {
 
 .system-notification-region {
   position: fixed;
-  top: 0.85rem;
+  top: calc(58px + 0.85rem);
   right: max(1.5rem, calc((100vw - 1460px) / 2));
   left: max(1.5rem, calc((100vw - 1460px) / 2));
   z-index: 9000;
   display: grid;
   gap: 0.65rem;
   pointer-events: none;
-}
-
-body:has(.sidebar) .system-notification-region {
-  left: calc(280px + max(1.5rem, calc((100vw - 1460px) / 2)));
-}
-
-body:has(.sidebar--collapsed) .system-notification-region {
-  right: max(1.5rem, calc((100vw - 1268px) / 2));
-  left: calc(88px + max(1.5rem, calc((100vw - 1268px) / 2)));
 }
 
 .system-notification {
@@ -1085,16 +1071,9 @@ body:has(.sidebar--collapsed) .system-notification-region {
   }
 }
 
-@media (min-width: 721px) and (max-width: 980px) {
-  body:has(.sidebar) .system-notification-region {
-    right: 1.5rem;
-    left: calc(88px + 1.5rem);
-  }
-}
-
 @media (max-width: 640px) {
   .pwa-banner {
-    top: 0.75rem;
+    top: calc(58px + 0.75rem);
     right: 0.75rem;
     bottom: auto;
     left: 0.75rem;
@@ -1102,11 +1081,6 @@ body:has(.sidebar--collapsed) .system-notification-region {
     min-height: 54px;
     gap: 0.6rem;
     padding: 0.55rem 0.6rem 0.55rem 0.85rem;
-  }
-
-  body:has(.sidebar--collapsed) .pwa-banner {
-    right: 0.75rem;
-    left: 0.75rem;
   }
 
   .pwa-banner > div:first-child {
@@ -1145,10 +1119,8 @@ body:has(.sidebar--collapsed) .system-notification-region {
 }
 
 @media (max-width: 720px) {
-  .system-notification-region,
-  body:has(.sidebar) .system-notification-region,
-  body:has(.sidebar--collapsed) .system-notification-region {
-    top: 0.75rem;
+  .system-notification-region {
+    top: calc(58px + 0.75rem);
     right: 0.75rem;
     left: 0.75rem;
   }
@@ -1185,12 +1157,19 @@ body:has(.sidebar--collapsed) .system-notification-region {
 }
 
 .app-shell {
-  display: grid;
-  grid-template-columns: auto 1fr;
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
 }
 
+.app-shell:has(.app-shell__content--wide) {
+  height: 100dvh;
+  min-height: 0;
+}
+
 .app-shell__content {
+  flex: 1;
+  min-width: 0;
   padding: 1.5rem;
 }
 
@@ -1212,7 +1191,9 @@ body:has(.sidebar--collapsed) .system-notification-region {
 
 .app-shell__content--wide {
   min-width: 0;
-  height: 100dvh;
+  height: auto;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1396,7 +1377,7 @@ textarea:focus {
 .power-bi-page {
   position: relative;
   width: 100%;
-  height: 100vh;
+  height: calc(100dvh - 58px);
   min-height: 0;
   box-sizing: border-box;
   overflow: hidden;
@@ -5866,85 +5847,11 @@ textarea:focus {
   }
 
   .app-shell {
-    grid-template-columns: 1fr;
+    min-height: 100dvh;
   }
 
   .page-stack {
     gap: 1rem;
-  }
-
-  .sidebar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    height: auto;
-    width: auto;
-    padding: 0.75rem;
-    border-right: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    overflow: hidden;
-  }
-
-  .sidebar--mobile {
-    display: grid;
-    gap: 0.75rem;
-  }
-
-  .sidebar--mobile .sidebar__top {
-    margin-bottom: 0;
-    min-height: 48px;
-  }
-
-  .sidebar--mobile .sidebar__top-actions {
-    width: auto;
-  }
-
-  .sidebar--mobile .sidebar__brand {
-    padding: 0;
-  }
-
-  .sidebar--mobile .sidebar__brand strong {
-    font-size: 0.9rem;
-  }
-
-  .sidebar__mobile-profile {
-    display: block;
-  }
-
-  .sidebar--mobile .sidebar__nav {
-    display: none;
-    grid-template-columns: 1fr;
-    gap: 0.75rem;
-    max-height: calc(100vh - 72px);
-    overflow-y: auto;
-  }
-
-  .sidebar--mobile-open .sidebar__nav {
-    display: grid;
-  }
-
-  .sidebar--mobile .sidebar__group,
-  .sidebar--mobile .sidebar__mobile-actions {
-    display: grid;
-    gap: 0.45rem;
-  }
-
-  .sidebar--mobile .sidebar__link,
-  .sidebar--mobile .sidebar__link--button {
-    width: 100%;
-    min-width: 0;
-    justify-content: flex-start;
-    padding: 0.8rem 0.9rem;
-  }
-
-  .sidebar--mobile .sidebar__link span {
-    display: block;
-  }
-
-  .sidebar--mobile .sidebar__profile-copy,
-  .sidebar--mobile .sidebar__profile,
-  .sidebar--mobile .sidebar__logout {
-    display: none;
   }
 
   .app-shell__content {
@@ -5956,7 +5863,7 @@ textarea:focus {
   }
 
   .power-bi-page {
-    height: calc(100vh - 72px);
+    height: calc(100dvh - 58px);
   }
 
   .pool-ranking-page {

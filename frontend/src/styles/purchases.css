@@ -803,6 +803,7 @@
   }
   .purchase-receipt-actions,
   .sidebar,
+  .topnav,
   .system-notification-region { display: none !important; }
   .app-shell { display: block !important; min-height: 0 !important; }
   .app-shell__content,
