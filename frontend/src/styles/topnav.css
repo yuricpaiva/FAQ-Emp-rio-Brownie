@@ -15,23 +15,18 @@
 }
 
 .topnav__brand {
-  display: grid;
+  display: flex;
+  align-items: center;
   flex: 0 0 auto;
-  line-height: 1.05;
+  min-height: 58px;
   color: #fff;
   text-decoration: none;
 }
 
-.topnav__brand span {
-  color: #d1bfb6;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: .12em;
-}
-
 .topnav__brand strong {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .topnav__links {
@@ -83,17 +78,66 @@
 .topnav__account { position: relative; }
 
 .topnav__tools {
+  position: relative;
   display: flex;
   align-items: center;
   margin-left: auto;
   gap: 2px;
+  padding-left: 14px;
+}
+
+.topnav__tools::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 22px;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, .22);
+}
+
+.topnav .notification-bell {
+  width: 36px;
+  height: 36px;
+  flex-basis: 36px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #f4eee7;
+}
+
+.topnav .notification-bell:hover,
+.topnav .notification-bell--open {
+  border-color: transparent;
+  background: transparent;
+  color: #fff;
+}
+
+.topnav .notification-bell:focus-visible {
+  outline: 2px solid #e4c6b5;
+  outline-offset: 2px;
 }
 
 .topnav__menu-button { display: none; }
 
+.topnav__identity {
+  display: grid;
+  min-width: 0;
+  line-height: 1.05;
+  text-align: left;
+}
+
+.topnav__identity small {
+  color: #d1bfb6;
+  font-size: 10px;
+  font-weight: 500;
+}
+
 .topnav__name {
   max-width: 140px;
   overflow: hidden;
+  font-size: 13px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -211,13 +255,9 @@
   cursor: pointer;
 }
 
-.topnav .notification-bell {
-  color: #f4eee7;
-}
-
 @media (max-width: 720px) {
   .topnav__links,
-  .topnav__name { display: none; }
+  .topnav__identity { display: none; }
   .topnav__menu-button { display: inline-flex; width: 44px; justify-content: center; padding: 0; }
 }
 

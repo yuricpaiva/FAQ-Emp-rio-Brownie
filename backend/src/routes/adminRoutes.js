@@ -61,7 +61,6 @@ const {
   updatePlanningStatus
 } = require('../controllers/productionPlanningPersistenceController');
 const {
-  downloadEverestDiagnostic,
   getDatabaseConnections,
   saveConnection,
   testConnection
@@ -155,7 +154,6 @@ router.get('/ai-settings/usage', adminOnly, getAdminUsage);
 router.put('/ai-settings', adminOnly, updateAdminSettings);
 router.post('/ai-settings/test', adminOnly, testAdminConnection);
 router.get('/database-connections', adminOnly, getDatabaseConnections);
-router.get('/database-connections/everest/diagnostic', adminOnly, downloadEverestDiagnostic);
 router.post('/database-connections/:system/test', adminOnly, testConnection);
 router.put('/database-connections/:system', adminOnly, saveConnection);
 router.get('/production-products/planning', canPlanProduction, listProductionProducts);

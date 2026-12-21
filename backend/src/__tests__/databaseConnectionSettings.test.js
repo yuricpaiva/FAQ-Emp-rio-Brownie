@@ -7,7 +7,6 @@ const {
   createValidationToken,
   getEffectiveConfiguration,
   testDwConnection,
-  testEverestConnection,
   updateEnvContents,
   verifyValidationToken,
 } = require('../services/databaseConnectionSettings');
@@ -19,17 +18,6 @@ const dwConfig = {
   user: 'admin',
   password: 'secret',
   ssl: true,
-};
-
-const everestConfig = {
-  enabled: true,
-  host: 'localhost',
-  port: 3306,
-  database: 'everest',
-  user: 'readonly',
-  password: 'secret',
-  charset: 'LATIN1_GENERAL_CI',
-  timezone: 'America/Fortaleza',
 };
 
 test('connection settings never expose the configured password', () => {
@@ -117,21 +105,4 @@ test('DW test sanitizes authentication failures', async () => {
   assert.equal(result.success, false);
   assert.equal(result.error.code, '28P01');
   assert.equal(JSON.stringify(result).includes('raw password detail'), false);
-});
-
-test('Everest test validates the stock table and closes its temporary pool', async () => {
-  let ended = false;
-  const fakePool = {
-    async query() { return [[{ ok: 1 }]]; },
-    async execute(sql) {
-      if (sql.includes('ORDER BY dt_base')) return [[{ latest_date: '2026-07-16' }]];
-      return [[{ today_count: 31 }]];
-    },
-    async end() { ended = true; },
-  };
-  const result = await testEverestConnection(everestConfig, () => fakePool);
-  assert.equal(result.success, true);
-  assert.equal(result.todayCount, 31);
-  assert.equal(result.logs.length, 3);
-  assert.equal(ended, true);
 });

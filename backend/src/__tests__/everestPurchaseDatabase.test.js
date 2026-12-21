@@ -78,6 +78,22 @@ test('consulta as compras mais recentes do produto em todos os fornecedores', as
   assert.match(calls[0].sql, /"Razão Emitente"/);
 });
 
+test('lista produtos de todos os fornecedores mesmo com um fornecedor informado', async () => {
+  const calls = [];
+  const database = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      return { rows: [] };
+    }
+  };
+
+  await searchProducts({ supplierId: '09.317.318/0001-75', query: ' leite ', database });
+
+  assert.deepEqual(calls[0].params, ['leite', 1000]);
+  assert.doesNotMatch(calls[0].sql, /REGEXP_REPLACE\(cpf_cnpj_emitente, '\[^0-9\]', '', 'g'\) = \$/);
+  assert.match(calls[0].sql, /DISTINCT ON \(BTRIM\("Item"\)\)/);
+});
+
 test('normaliza filtros antes de consultar fornecedores e produtos', async () => {
   const calls = [];
   const database = {
@@ -89,6 +105,6 @@ test('normaliza filtros antes de consultar fornecedores e produtos', async () =>
   await searchSuppliers({ query: ' fortali ', database });
   await searchProducts({ supplierId: '09.317.318/0001-75', query: ' leite ', database });
   assert.deepEqual(calls[0].params, ['fortali', 300]);
-  assert.deepEqual(calls[1].params, ['09317318000175', 'leite', 1000]);
+  assert.deepEqual(calls[1].params, ['leite', 1000]);
   assert.match(calls[0].sql, /raw\.tb_505_compra/);
 });

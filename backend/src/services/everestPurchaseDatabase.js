@@ -145,8 +145,7 @@ async function searchSuppliers({ query = '', limit = 300, database = getPurchase
   return result.rows.map(supplierPayload);
 }
 
-async function searchProducts({ supplierId = '', query = '', limit = 1000, database = getPurchaseDatabase() } = {}) {
-  const cnpj = normalizeCnpj(supplierId);
+async function searchProducts({ query = '', limit = 1000, database = getPurchaseDatabase() } = {}) {
   const safeLimit = Math.min(1000, Math.max(1, Number(limit) || 1000));
   const term = cleanText(query);
   const result = await database.query(
@@ -165,19 +164,18 @@ async function searchProducts({ supplierId = '', query = '', limit = 1000, datab
         FROM ${DEFAULT_SCHEMA}.${DEFAULT_TABLE}
         WHERE at_situacao = 1
           AND "Origem" = 'ENTRADA'
-          AND ($1 = '' OR REGEXP_REPLACE(cpf_cnpj_emitente, '[^0-9]', '', 'g') = $1)
           AND NULLIF(BTRIM("Item"), '') IS NOT NULL
           AND NULLIF(BTRIM("Descrição Item"), '') IS NOT NULL
         ORDER BY BTRIM("Item"), "D. Emissão" DESC NULLS LAST, id_espelho DESC
       ) latest
-      WHERE $2 = ''
-         OR product_id ILIKE '%' || $2 || '%'
-         OR description ILIKE '%' || $2 || '%'
-         OR supplier_product_id ILIKE '%' || $2 || '%'
+      WHERE $1 = ''
+         OR product_id ILIKE '%' || $1 || '%'
+         OR description ILIKE '%' || $1 || '%'
+         OR supplier_product_id ILIKE '%' || $1 || '%'
       ORDER BY description, product_id
-      LIMIT $3
+      LIMIT $2
     `,
-    [cnpj, term, safeLimit]
+    [term, safeLimit]
   );
   return result.rows.map(productPayload);
 }

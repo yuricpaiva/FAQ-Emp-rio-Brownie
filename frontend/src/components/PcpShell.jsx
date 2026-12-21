@@ -4,7 +4,7 @@ import { ClipboardList, Factory, Hammer, LayoutDashboard, Plus } from "lucide-re
 const MODULE_NAV = [
   { id: "dashboard", label: "Dashboard", Icon: LayoutDashboard, to: "/pcp-eb", end: true },
   { id: "ordens", label: "Ordens", Icon: ClipboardList, to: "/pcp-eb/ordens", end: false },
-  { id: "oficina", label: "Oficina", Icon: Hammer, to: null, end: false },
+  { id: "oficina", label: "Oficina", Icon: Hammer, to: "/pcp-eb/oficina", end: false },
 ];
 
 function PcpShell({ contextLabel = "" }) {

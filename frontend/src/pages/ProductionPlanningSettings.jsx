@@ -1102,7 +1102,6 @@ const emptyConnectionState = {
   message: "",
   testing: false,
   saving: false,
-  downloading: false,
 };
 
 function formatConnectionDate(value) {
@@ -1145,7 +1144,6 @@ function ConnectionLog({ result }) {
 
 function DatabaseConnectionSection({ system, title, description, state, setState }) {
   const configuration = state.configuration || {};
-  const isEverest = system === "everest";
   const isDw = system === "dw";
 
   const updateField = (field, value) => {
@@ -1216,39 +1214,6 @@ function DatabaseConnectionSection({ system, title, description, state, setState
     }
   };
 
-  const downloadDiagnostic = async () => {
-    setState((current) => ({ ...current, downloading: true, message: "" }));
-    try {
-      const response = await api.get("/admin/database-connections/everest/diagnostic", {
-        responseType: "blob",
-      });
-      const blob = new Blob([response.data], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const date = new Intl.DateTimeFormat("en-CA", {
-        timeZone: configuration.timezone || "America/Fortaleza",
-      }).format(new Date());
-      link.href = url;
-      link.download = `diagnostico-estoque-${date}.json`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      setState((current) => ({ ...current, downloading: false, message: "Diagnóstico baixado com sucesso." }));
-    } catch (error) {
-      let message = "Não foi possível baixar o diagnóstico do estoque.";
-      if (error.response?.data instanceof Blob) {
-        try {
-          const body = JSON.parse(await error.response.data.text());
-          message = body.error || message;
-        } catch (_parseError) {
-          // Keep the safe fallback message for non-JSON responses.
-        }
-      }
-      setState((current) => ({ ...current, downloading: false, message }));
-    }
-  };
-
   return (
     <section className="database-connection-section">
       <div className="production-settings-subsection__header">
@@ -1256,16 +1221,6 @@ function DatabaseConnectionSection({ system, title, description, state, setState
           <h3>{title}</h3>
           <p>{description}</p>
         </div>
-        {isEverest && (
-          <label className="database-connection-enabled">
-            <input
-              type="checkbox"
-              checked={Boolean(configuration.enabled)}
-              onChange={(event) => updateField("enabled", event.target.checked)}
-            />
-            <span>Conexão ativa</span>
-          </label>
-        )}
         {isDw && (
           <label className="database-connection-enabled">
             <input
@@ -1305,30 +1260,13 @@ function DatabaseConnectionSection({ system, title, description, state, setState
             onChange={(event) => updatePassword(event.target.value)}
           />
         </label>
-        {isEverest && (
-          <>
-            <label>
-              <span>Charset</span>
-              <input type="text" value={configuration.charset || ""} onChange={(event) => updateField("charset", event.target.value)} />
-            </label>
-            <label>
-              <span>Timezone</span>
-              <input type="text" value={configuration.timezone || ""} onChange={(event) => updateField("timezone", event.target.value)} />
-            </label>
-          </>
-        )}
       </div>
 
       <div className="database-connection-actions">
-        {isEverest && (
-          <button type="button" className="button button--ghost" onClick={downloadDiagnostic} disabled={state.testing || state.saving || state.downloading}>
-            {state.downloading ? "Gerando diagnóstico..." : "Baixar diagnóstico"}
-          </button>
-        )}
-        <button type="button" className="button button--ghost" onClick={testConnection} disabled={state.testing || state.saving || state.downloading}>
+        <button type="button" className="button button--ghost" onClick={testConnection} disabled={state.testing || state.saving}>
           {state.testing ? "Testando..." : "Testar conexão"}
         </button>
-        <button type="button" className="button" onClick={saveConnection} disabled={!state.validationToken || state.testing || state.saving || state.downloading}>
+        <button type="button" className="button" onClick={saveConnection} disabled={!state.validationToken || state.testing || state.saving}>
           {state.saving ? "Salvando..." : "Salvar configuração"}
         </button>
       </div>
@@ -1349,7 +1287,6 @@ function ConnectionsSettings() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [dw, setDw] = useState(emptyConnectionState);
-  const [everest, setEverest] = useState(emptyConnectionState);
 
   useEffect(() => {
     let active = true;
@@ -1357,7 +1294,6 @@ function ConnectionsSettings() {
       .then((response) => {
         if (!active) return;
         setDw({ ...emptyConnectionState, configuration: response.data.dw });
-        setEverest({ ...emptyConnectionState, configuration: response.data.everest });
       })
       .catch((error) => {
         if (active) setLoadError(error.response?.data?.error || "Não foi possível carregar as conexões.");
@@ -1379,13 +1315,6 @@ function ConnectionsSettings() {
         description="PostgreSQL usado para consultar vendas e produtos."
         state={dw}
         setState={setDw}
-      />
-      <DatabaseConnectionSection
-        system="everest"
-        title="Everest - Estoque"
-        description="MySQL usado para consultar o saldo de estoque atual."
-        state={everest}
-        setState={setEverest}
       />
     </div>
   );

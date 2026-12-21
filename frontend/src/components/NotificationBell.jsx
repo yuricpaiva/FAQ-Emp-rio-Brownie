@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Bell, BookOpen, CheckCheck, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
+import { useTabs } from "../context/TabsContext";
 
 function relativeTime(value) {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
@@ -18,6 +19,7 @@ function relativeTime(value) {
 
 function NotificationBell({ variant = "icon", onOpenChange, dismissSignal = 0 }) {
   const navigate = useNavigate();
+  const tabs = useTabs();
   const navigationVariant = variant === "navigation";
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
@@ -113,7 +115,8 @@ function NotificationBell({ variant = "icon", onOpenChange, dismissSignal = 0 })
       }
     }
     setOpen(false);
-    navigate(notification.link);
+    if (tabs?.enabled) tabs.openPath(notification.link);
+    else navigate(notification.link);
   };
 
   return (

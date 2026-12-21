@@ -1,5 +1,5 @@
-import { Suspense, lazy } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Suspense, lazy, useEffect, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
 import FormsAccessRoute from "./components/FormsAccessRoute";
 import PurchasesAccessRoute from "./components/PurchasesAccessRoute";
@@ -7,8 +7,12 @@ import SacAccessRoute from "./components/SacAccessRoute";
 import TableReservationsAccessRoute from "./components/TableReservationsAccessRoute";
 import PwaManager from "./components/PwaManager";
 import TopNav from "./components/TopNav";
+import { WorkspacePanes, WorkspaceTabBar } from "./components/WorkspaceTabs";
 import { SystemNotificationProvider } from "./components/SystemNotification";
+import { TabsProvider, useTabs } from "./context/TabsContext";
+import { useAuth } from "./context/AuthContext";
 import { PURCHASE_ALLOWED_ROLES } from "./constants/purchaseAccess";
+import { isFullPagePath, isWidePagePath, splitPath } from "./navigation/tabs";
 
 const Home = lazy(() => import("./pages/Home"));
 const Category = lazy(() => import("./pages/Category"));
@@ -17,6 +21,9 @@ const AiAssistant = lazy(() => import("./pages/AiAssistant"));
 const PowerBI = lazy(() => import("./pages/PowerBI"));
 const PcpEb = lazy(() => import("./pages/PcpEb"));
 const PcpOrders = lazy(() => import("./pages/PcpOrders"));
+const PcpWorkshop = lazy(() => import("./pages/PcpWorkshop"));
+const PcpWorkshopEditor = lazy(() => import("./pages/PcpWorkshopEditor"));
+const PcpWorkshopCompare = lazy(() => import("./pages/PcpWorkshopCompare"));
 const ProductionPlanning = lazy(() => import("./pages/ProductionPlanning"));
 const NewProductionPlanning = lazy(() => import("./pages/NewProductionPlanning"));
 const StockCounts = lazy(() => import("./pages/StockCounts"));
@@ -56,12 +63,12 @@ function RouteLoader() {
   );
 }
 
-function AppRoutes() {
+function AppRoutes({ includeLogin = true }) {
   return (
     <Suspense fallback={<RouteLoader />}>
       <Routes>
-        <Route path="/login" element={<AdminLogin />} />
-        <Route path="/admin/login" element={<Navigate to="/login" replace />} />
+        {includeLogin && <Route path="/login" element={<AdminLogin />} />}
+        {includeLogin && <Route path="/admin/login" element={<Navigate to="/login" replace />} />}
         <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
         <Route path="/categoria/:slug" element={<ProtectedRoute><Category /></ProtectedRoute>} />
         <Route path="/artigo/:slug" element={<ProtectedRoute><Article /></ProtectedRoute>} />
@@ -74,6 +81,22 @@ function AppRoutes() {
         <Route
           path="/pcp-eb/ordens"
           element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpOrders /></ProtectedRoute>}
+        />
+        <Route
+          path="/pcp-eb/oficina"
+          element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpWorkshop /></ProtectedRoute>}
+        />
+        <Route
+          path="/pcp-eb/oficina/nova"
+          element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpWorkshopEditor /></ProtectedRoute>}
+        />
+        <Route
+          path="/pcp-eb/oficina/comparar"
+          element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpWorkshopCompare /></ProtectedRoute>}
+        />
+        <Route
+          path="/pcp-eb/oficina/:id"
+          element={<ProtectedRoute roles={["admin", "production_manager"]}><PcpWorkshopEditor /></ProtectedRoute>}
         />
         <Route
           path="/planejamento-producao"
@@ -145,40 +168,126 @@ function AppRoutes() {
   );
 }
 
-function App() {
-  const location = useLocation();
-  const isLoginPage = location.pathname === "/login" || location.pathname === "/admin/login";
-  const isFullPage = ["/assistente", "/power-bi", "/ranking-bolao"].includes(location.pathname);
-  const isWidePage = location.pathname.startsWith("/pcp-eb");
-  const contentClassName = [
-    "app-shell__content",
-    isFullPage ? "app-shell__content--full" : "",
-    isWidePage ? "app-shell__content--wide" : "",
-  ].filter(Boolean).join(" ");
-  const innerClassName = [
-    "app-shell__inner",
-    isFullPage ? "app-shell__inner--full" : "",
-    isWidePage ? "app-shell__inner--wide" : "",
-  ].filter(Boolean).join(" ");
+const MOBILE_QUERY = "(max-width: 720px)";
 
-  const content = isLoginPage ? (
-      <>
+function contentClasses(pathname) {
+  const isFullPage = isFullPagePath(pathname);
+  const isWidePage = isWidePagePath(pathname);
+  return {
+    contentClassName: [
+      "app-shell__content",
+      isFullPage ? "app-shell__content--full" : "",
+      isWidePage ? "app-shell__content--wide" : "",
+    ].filter(Boolean).join(" "),
+    innerClassName: [
+      "app-shell__inner",
+      isFullPage ? "app-shell__inner--full" : "",
+      isWidePage ? "app-shell__inner--wide" : "",
+    ].filter(Boolean).join(" "),
+  };
+}
+
+const routerFuture = { v7_startTransition: true, v7_relativeSplatPath: true };
+
+function DesktopWorkspace() {
+  const { user, loading } = useAuth();
+  const { activePath } = useTabs();
+  const pathname = splitPath(activePath).pathname;
+  const { contentClassName, innerClassName } = contentClasses(pathname);
+
+  useEffect(() => {
+    if (window.location.pathname !== "/") window.history.replaceState({}, "", "/");
+  }, []);
+
+  useEffect(() => {
+    if (!loading && !user) window.location.replace("/login");
+  }, [loading, user]);
+
+  if (loading || !user) {
+    return (
+      <div className="app-loader">
+        <div className="app-loader__card">
+          <span className="app-loader__dot" />
+          <p>Carregando sua base interna...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell app-shell--tabs">
+      <BrowserRouter future={routerFuture}>
+        <TopNav />
+        <PwaManager />
+      </BrowserRouter>
+      <WorkspaceTabBar />
+      <main className={contentClassName}>
+        <div className={innerClassName}>
+          <WorkspacePanes renderRoutes={() => <AppRoutes includeLogin={false} />} />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function MobileShell() {
+  const location = useLocation();
+  const { contentClassName, innerClassName } = contentClasses(location.pathname);
+
+  return (
+    <div className="app-shell">
+      <TopNav />
+      <main className={contentClassName}>
+        <div className={innerClassName}>
+          <AppRoutes />
+        </div>
+      </main>
+      <PwaManager />
+    </div>
+  );
+}
+
+function App() {
+  const { user, loading } = useAuth();
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia(MOBILE_QUERY);
+    const syncMobile = (event) => setIsMobile(event.matches);
+    mediaQuery.addEventListener("change", syncMobile);
+    return () => mediaQuery.removeEventListener("change", syncMobile);
+  }, []);
+
+  let content;
+  if (loading) {
+    content = (
+      <div className="app-loader">
+        <div className="app-loader__card">
+          <span className="app-loader__dot" />
+          <p>Carregando sua base interna...</p>
+        </div>
+      </div>
+    );
+  } else if (!user) {
+    content = (
+      <BrowserRouter future={routerFuture}>
         <AppRoutes />
         <PwaManager />
-      </>
-    ) : (
-    <>
-      <div className="app-shell">
-        <TopNav />
-        <main className={contentClassName}>
-          <div className={innerClassName}>
-            <AppRoutes />
-          </div>
-        </main>
-      </div>
-      <PwaManager />
-    </>
-  );
+      </BrowserRouter>
+    );
+  } else if (isMobile) {
+    content = (
+      <BrowserRouter future={routerFuture}>
+        <MobileShell />
+      </BrowserRouter>
+    );
+  } else {
+    content = (
+      <TabsProvider>
+        <DesktopWorkspace />
+      </TabsProvider>
+    );
+  }
 
   return <SystemNotificationProvider>{content}</SystemNotificationProvider>;
 }

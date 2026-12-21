@@ -5,7 +5,6 @@ const jwt = require('jsonwebtoken');
 const { Pool: PostgresPool } = require('pg');
 const { getJwtSecret } = require('../middleware/authAdmin');
 const { resetDwPool } = require('./dwDatabase');
-const { resetEverestPool } = require('./everestDatabase');
 
 const ENV_PATH = path.resolve(__dirname, '..', '..', '.env');
 const SYSTEMS = {
@@ -24,27 +23,6 @@ const SYSTEMS = {
       database: 'brownie_3s',
       user: 'admin',
       ssl: true,
-    },
-  },
-  everest: {
-    keys: {
-      enabled: 'EVEREST_DB_ENABLED',
-      host: 'EVEREST_DB_HOST',
-      port: 'EVEREST_DB_PORT',
-      database: 'EVEREST_DB_NAME',
-      user: 'EVEREST_DB_USER',
-      password: 'EVEREST_DB_PASSWORD',
-      charset: 'EVEREST_DB_CHARSET',
-      timezone: 'EVEREST_STOCK_TIMEZONE',
-    },
-    defaults: {
-      enabled: false,
-      host: '',
-      port: 3306,
-      database: '',
-      user: '',
-      charset: 'LATIN1_GENERAL_CI',
-      timezone: 'America/Fortaleza',
     },
   },
 };
@@ -100,7 +78,6 @@ function validateConfiguration(system, config) {
   const missing = required.filter((field) => !String(config[field] || '').trim());
   if (missing.length) return `Preencha os campos obrigatorios: ${missing.join(', ')}.`;
   if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) return 'Informe uma porta valida entre 1 e 65535.';
-  if (system === 'everest' && (!config.charset || !config.timezone)) return 'Informe charset e timezone do Everest.';
   return '';
 }
 
@@ -156,10 +133,6 @@ function safeConnectionError(error) {
     '3D000': 'Banco de dados nao encontrado.',
     '42P01': 'Tabela necessaria nao encontrada.',
     '42501': 'Usuario sem permissao de leitura na tabela.',
-    ER_ACCESS_DENIED_ERROR: 'Usuario ou senha recusados pelo MySQL.',
-    ER_BAD_DB_ERROR: 'Banco de dados nao encontrado.',
-    ER_NO_SUCH_TABLE: 'Tabela necessaria nao encontrada.',
-    ER_TABLEACCESS_DENIED_ERROR: 'Usuario sem permissao de leitura na tabela.',
     ECONNREFUSED: 'Conexao recusada pelo servidor.',
     ETIMEDOUT: 'Tempo limite de conexao excedido.',
     ENOTFOUND: 'Host do banco nao encontrado.',
@@ -217,55 +190,11 @@ async function testDwConnection(config, poolFactory = (poolConfig) => new Postgr
   }
 }
 
-async function testEverestConnection(config, poolFactory) {
-  const logs = [];
-  let pool;
-  let businessDate = null;
-  try {
-    businessDate = getBusinessDate(config.timezone);
-    const createPool = poolFactory || ((poolConfig) => {
-      const mysql = require('mysql2/promise');
-      return mysql.createPool(poolConfig);
-    });
-    pool = createPool({
-      host: config.host,
-      port: config.port,
-      database: config.database,
-      user: config.user,
-      password: config.password,
-      charset: config.charset,
-      waitForConnections: true,
-      connectionLimit: 1,
-      connectTimeout: 10000,
-      multipleStatements: false,
-      decimalNumbers: true,
-    });
-    await runStage(logs, 'Conexao', () => pool.query('SELECT 1'));
-    await runStage(logs, 'Tabela de estoque', () => pool.query('SELECT 1 FROM `525_saldo_estoque` LIMIT 1'));
-    const latest = await runStage(logs, 'Disponibilidade dos dados', async () => {
-      const [latestRows] = await pool.execute('SELECT dt_base AS latest_date FROM `525_saldo_estoque` WHERE dt_base IS NOT NULL ORDER BY dt_base DESC LIMIT 1');
-      const [countRows] = await pool.execute('SELECT COUNT(*) AS today_count FROM `525_saldo_estoque` WHERE dt_base >= ? AND dt_base < DATE_ADD(?, INTERVAL 1 DAY)', [businessDate, businessDate]);
-      return {
-        latestDate: latestRows[0]?.latest_date || null,
-        todayCount: Number(countRows[0]?.today_count || 0),
-        message: `${Number(countRows[0]?.today_count || 0)} registro(s) na data consultada.`,
-      };
-    });
-    return { success: true, logs, businessDate, latestDate: latest.latestDate, todayCount: latest.todayCount };
-  } catch (error) {
-    const safeError = error.safeError || safeConnectionError(error);
-    if (!logs.length) logs.push({ name: 'Conexao', status: 'error', timestamp: new Date().toISOString(), durationMs: 0, message: safeError.message, code: safeError.code });
-    return { success: false, logs, businessDate, error: safeError };
-  } finally {
-    if (pool) await pool.end().catch(() => {});
-  }
-}
-
 async function testDatabaseConnection(system, input, userId) {
   const config = normalizeConfiguration(system, input);
   const validationError = validateConfiguration(system, config);
   if (validationError) throw Object.assign(new Error(validationError), { statusCode: 400 });
-  const result = system === 'dw' ? await testDwConnection(config) : await testEverestConnection(config);
+  const result = await testDwConnection(config);
   if (result.success) result.validationToken = createValidationToken(system, config, userId);
   return result;
 }
@@ -313,8 +242,7 @@ async function saveDatabaseConnection(system, input, validationToken, userId) {
   });
   await persistEnvironment(updates);
   Object.entries(updates).forEach(([key, value]) => { process.env[key] = value; });
-  if (system === 'dw') await resetDwPool();
-  else await resetEverestPool();
+  await resetDwPool();
   return getEffectiveConfiguration(system);
 }
 
@@ -326,7 +254,6 @@ module.exports = {
   safeConnectionError,
   testDatabaseConnection,
   testDwConnection,
-  testEverestConnection,
   updateEnvContents,
   verifyValidationToken,
 };

@@ -390,8 +390,7 @@ async function suppliers(req, res) {
 
 async function products(req, res) {
   try {
-    const supplierId = cleanText(req.query.supplierId, 80);
-    return res.json(await searchProducts({ supplierId, query: cleanText(req.query.query, 120) }));
+    return res.json(await searchProducts({ query: cleanText(req.query.query, 120) }));
   } catch (error) {
     return purchaseSourceError(res, error);
   }

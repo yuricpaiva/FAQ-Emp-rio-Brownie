@@ -99,7 +99,7 @@ export default function PurchaseOrderForm() {
   useEffect(() => {
     if (!supplier) { setProducts([]); return; }
     let current = true;
-    searchProducts({ supplierId: supplier.id }).then((result) => { if (current) setProducts(result); }).catch(() => setLoadError("Não foi possível carregar os produtos simulados."));
+    searchProducts({}).then((result) => { if (current) setProducts(result); }).catch(() => setLoadError("Não foi possível carregar os produtos."));
     return () => { current = false; };
   }, [supplier]);
 

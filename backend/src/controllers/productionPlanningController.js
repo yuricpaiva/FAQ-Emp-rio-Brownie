@@ -1,10 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const { queryDw } = require('../services/dwDatabase');
 const {
-  getEverestStockSnapshot,
-  isStockAvailable,
-} = require('../services/everestDatabase');
-const {
   buildConversionContext,
   convertOrderItems,
   convertSalesRows,
@@ -17,7 +13,8 @@ const { hasAtMostFourDecimalPlaces, normalizeDecimalText } = require('../utils/d
 const prisma = new PrismaClient();
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-const publicStockSources = new Set(['everest', 'faq', 'spreadsheet']);
+const publicStockSources = new Set(['faq', 'spreadsheet']);
+const availableStockStatuses = new Set(['available', 'not_found']);
 
 class ProductionStockError extends Error {
   constructor(message) {
@@ -75,6 +72,10 @@ function roundDecimal(value) {
   return roundQuantity(value);
 }
 
+function isStockAvailable(stockItem) {
+  return availableStockStatuses.has(stockItem?.status);
+}
+
 function calculateProductionSuggestion({ averageSold, increasePercent, fixedQuantity = 0, orderQuantity = 0, stockItem }) {
   const baseQuantity = Math.max(0, Math.ceil(toNumber(averageSold) * (1 + (toNumber(increasePercent) / 100))));
   const totalBeforeStock = baseQuantity + toNumber(fixedQuantity) + toNumber(orderQuantity);
@@ -104,8 +105,11 @@ function getBusinessDate(now = new Date()) {
 }
 
 function normalizeStockSource(value, { allowPreserved = false } = {}) {
-  const source = String(value || 'everest').trim().toLowerCase();
+  const source = String(value || 'faq').trim().toLowerCase();
   if (allowPreserved && source === 'preserved') return source;
+  if (source === 'everest') {
+    throw new ProductionStockError('A consulta de estoque do Everest foi desativada. Use o ultimo estoque do FAQ ou importe um arquivo.');
+  }
   if (!publicStockSources.has(source)) {
     throw new ProductionStockError('Selecione uma origem de estoque valida.');
   }
@@ -298,14 +302,7 @@ async function resolveStockSnapshot({
   if (stockSource === 'spreadsheet') {
     return buildImportedStockSnapshot({ importedStock, stores, productCodes, warnIgnoredStores });
   }
-  const snapshot = await getEverestStockSnapshot({
-    stores: stores.map((store) => store.displayName),
-    productCodes,
-  });
-  return {
-    ...snapshot,
-    stockDates: Object.fromEntries(stores.map((store) => [store.displayName, snapshot.stockDate])),
-  };
+  throw new ProductionStockError('Selecione uma origem de estoque valida.');
 }
 
 function normalizeStockRequestStores(stores) {

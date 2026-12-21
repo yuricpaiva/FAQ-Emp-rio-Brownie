@@ -144,13 +144,12 @@ Categorias iniciais:
 
 #### Conexões externas
 
-- configuração separada para DW e Everest;
+- configuração do DW;
 - teste obrigatório antes de salvar;
 - token de validação vinculado ao usuário e à configuração testada, válido por cinco minutos;
 - senha nunca é devolvida pela API;
 - salvamento seguro das variáveis no `.env`;
-- renovação dos pools após alteração;
-- diagnóstico do Everest disponível para download.
+- renovação do pool após alteração.
 
 ### 3.6. Planejamento de produção
 
@@ -170,11 +169,12 @@ O período comparado deve conter um dia da semana correspondente a cada data de 
 
 #### Fontes de estoque
 
-Existem três fontes:
+Existem duas fontes:
 
-1. **Estoque Everest** — padrão e comportamento retrocompatível quando `stockSource` não é informado.
-2. **Último estoque do FAQ** — usa a contagem finalizada mais recente de cada loja.
-3. **Importar estoque** — aceita TXT, XLS e XLSX após validação.
+1. **Último estoque do FAQ** — padrão quando `stockSource` não é informado. Usa a contagem finalizada mais recente de cada loja.
+2. **Importar estoque** — aceita TXT, XLS e XLSX após validação.
+
+A consulta ao MySQL de estoque do Everest foi removida. Planejamentos já salvos continuam com o snapshot de estoque que estava gravado.
 
 Regras comuns:
 
@@ -297,7 +297,6 @@ flowchart LR
     B --> P[Prisma ORM]
     P --> S[(SQLite local)]
     B -->|pg| D[(PostgreSQL / DW)]
-    B -->|mysql2| E[(MySQL / Everest)]
     B --> X[Uploads persistentes]
     B --> BI[Configuração Power BI]
 ```
@@ -321,8 +320,7 @@ flowchart LR
 - Express 4;
 - Prisma ORM 5;
 - SQLite como banco principal;
-- PostgreSQL via `pg` para vendas do DW;
-- MySQL via `mysql2` para estoque Everest;
+- PostgreSQL via `pg` para vendas do DW e para compras;
 - JWT, cookie-parser e bcryptjs;
 - Multer para uploads;
 - Mammoth para importação Word.
@@ -400,7 +398,7 @@ Essa estratégia permite visualizar e recalcular um planejamento salvo sem depen
 | --- | --- | --- |
 | Banco principal | SQLite | Usuários, conteúdo, configurações, cadastros, planejamentos e contagens |
 | DW | PostgreSQL | Lojas e histórico de vendas |
-| Everest | MySQL | Saldos de estoque |
+| Compras Everest | PostgreSQL (`everest_impostos_db`) | Fornecedores, produtos e histórico de compras |
 | Power BI | URL de incorporação | Relatório disponibilizado dentro da aplicação |
 
 As credenciais externas ficam no `.env` do backend e não no SQLite. A API administrativa retorna somente metadados seguros e se a senha está configurada.
@@ -483,7 +481,6 @@ Base local: `http://localhost:4000/api`.
 - `GET /admin/database-connections`
 - `POST /admin/database-connections/:system/test`
 - `PUT /admin/database-connections/:system`
-- `GET /admin/database-connections/everest/diagnostic`
 
 ### Planejamento e expedição
 
@@ -534,11 +531,6 @@ Valores reais e senhas não devem ser incluídos em documentação, logs ou comm
 | `COOKIE_SAMESITE` | Política SameSite do cookie |
 | `DW_DB_HOST`, `DW_DB_PORT`, `DW_DB_NAME`, `DW_DB_USER`, `DW_DB_PASSWORD` | PostgreSQL/DW |
 | `PURCHASE_DB_HOST`, `PURCHASE_DB_PORT`, `PURCHASE_DB_NAME`, `PURCHASE_DB_USER`, `PURCHASE_DB_PASSWORD`, `PURCHASE_DB_SSL` | PostgreSQL de compras do Everest; host, usuário e senha usam `DW_DB_*` como fallback |
-| `EVEREST_DB_ENABLED` | Habilita a consulta Everest |
-| `EVEREST_DB_HOST`, `EVEREST_DB_PORT`, `EVEREST_DB_NAME`, `EVEREST_DB_USER`, `EVEREST_DB_PASSWORD` | MySQL/Everest |
-| `EVEREST_DB_CHARSET` | Charset da conexão Everest |
-| `EVEREST_STOCK_TIMEZONE` | Fuso da data-base do estoque |
-| `EVEREST_STOCK_DEBUG` | Diagnóstico adicional, sem uso rotineiro |
 
 ### Frontend
 
@@ -605,13 +597,13 @@ cd ..
 git diff --check
 ```
 
-Na data deste documento, a suíte possui **38 testes** e cobre, entre outros:
+Na data deste documento, a suíte possui **59 testes** e cobre, entre outros:
 
 - autenticação e permissões;
 - conexões externas sem exposição de senhas;
 - validação decimal;
 - conversões de vendas, encomendas e estoque;
-- fontes Everest, FAQ e planilha;
+- fontes FAQ e planilha;
 - persistência e concorrência de planejamentos;
 - cronômetro e transições de status;
 - despacho;
@@ -706,7 +698,7 @@ Nunca executar limpeza, reset ou checkout amplo no servidor: `.env`, SQLite, upl
 - usuário ativo consultado a cada requisição;
 - HTML de artigos sanitizado;
 - validação de MIME, extensão e tamanho dos uploads;
-- conexões externas sem múltiplas instruções SQL no MySQL;
+- conexões externas sem múltiplas instruções SQL;
 - erros de banco convertidos em mensagens seguras;
 - credenciais externas nunca retornadas integralmente;
 - `.env`, SQLite e uploads ignorados pelo Git.

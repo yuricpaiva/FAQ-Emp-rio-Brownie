@@ -8,11 +8,13 @@ const {
 const { authenticate } = require('../middleware/authAdmin');
 const { getPoolSettings, listPoolParticipants } = require('../controllers/poolController');
 const { getPowerBiConfiguration, getPurchaseSettings } = require('../controllers/settingsController');
+const { searchKnowledge } = require('../controllers/knowledgeSearchController');
 
 const router = Router();
 
 router.use(authenticate);
 
+router.get('/search', searchKnowledge);
 router.get('/articles', listArticles);
 router.get('/articles/id/:id', getArticleById);
 router.get('/articles/:slug', getArticleBySlug);

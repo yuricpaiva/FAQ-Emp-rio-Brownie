@@ -1,0 +1,2407 @@
+openapi: 3.0.3
+info:
+  title: FAQ EB API
+  version: 1.0.0
+  description: |
+    API HTTP do FAQ Empório Brownie. Documentação gerada a partir das rotas Express
+    em `backend/src/app.js` e `backend/src/routes`.
+
+    **Autenticação:** cookie HTTP-only `auth` com JWT (7 dias). O cliente deve enviar
+    `credentials` / `withCredentials`. Não há header `Authorization` em uso.
+
+    **Perfis:** `reader`, `creator`, `store`, `production_manager`, `admin`.
+
+    **Erros:** `{ "error": "mensagem" }`. Health é a única rota pública além de login/logout.
+servers:
+  - url: http://localhost:4000/api
+    description: Desenvolvimento local
+  - url: /api
+    description: Mesma origem (produção / proxy)
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Knowledge
+  - name: Admin
+  - name: Purchases
+  - name: Forms
+  - name: SAC
+  - name: StockCounts
+  - name: Reservations
+  - name: TableReservations
+  - name: Events
+  - name: Notifications
+  - name: AI
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      security: []
+      responses:
+        "200":
+          description: API no ar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Usuário autenticado; define cookie `auth`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicUser" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429":
+          description: Muitas tentativas de login
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  retryAfterSeconds: { type: integer }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout
+      security: []
+      responses:
+        "204":
+          description: Cookie `auth` removido
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Sessão atual
+      responses:
+        "200":
+          description: Usuário da sessão
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /knowledge/articles:
+    get:
+      tags: [Knowledge]
+      summary: Listar artigos
+      parameters:
+        - { in: query, name: q, schema: { type: string }, description: "Busca em título, resumo, conteúdo, autor, editor e categoria" }
+        - { in: query, name: status, schema: { type: string, enum: [draft, published] }, description: Só creator/admin podem filtrar rascunhos }
+        - { in: query, name: category, schema: { type: string }, description: Slug da categoria }
+      responses:
+        "200":
+          description: Lista de artigos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Article" }
+
+  /knowledge/articles/id/{id}:
+    get:
+      tags: [Knowledge]
+      summary: Artigo por ID
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Artigo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /knowledge/articles/{slug}:
+    get:
+      tags: [Knowledge]
+      summary: Artigo por slug
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Artigo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /knowledge/categories:
+    get:
+      tags: [Knowledge]
+      summary: Categorias
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /knowledge/pool-ranking:
+    get:
+      tags: [Knowledge]
+      summary: Ranking do bolão
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /knowledge/pool-settings:
+    get:
+      tags: [Knowledge]
+      summary: Configuração do bolão
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /knowledge/power-bi-config:
+    get:
+      tags: [Knowledge]
+      summary: Acesso e URL do Power BI para o usuário
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /knowledge/purchase-settings:
+    get:
+      tags: [Knowledge]
+      summary: Configuração pública de assinatura de compras
+      responses:
+        "200":
+          description: Regras de assinatura
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  signatureRequired: { type: boolean }
+                  signatureThresholdCents: { type: integer }
+                  signatureLabel: { type: string }
+
+  /admin/users/me:
+    put:
+      tags: [Admin]
+      summary: Atualizar o próprio perfil
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 6 }
+                photoUrl: { type: string }
+      responses:
+        "200":
+          description: Perfil atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicUser" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /admin/uploads:
+    post:
+      tags: [Admin]
+      summary: Upload de imagem (JPG, PNG, WEBP, GIF; máx. 5 MB)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: URL pública do arquivo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /admin/articles/import-word:
+    post:
+      tags: [Admin]
+      summary: Importar artigo a partir de .docx (máx. 10 MB)
+      description: Roles `creator` ou `admin`
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/articles:
+    post:
+      tags: [Admin]
+      summary: Criar artigo
+      description: Roles `creator` ou `admin`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArticleInput" }
+      responses:
+        "201":
+          description: Artigo criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/articles/{id}:
+    put:
+      tags: [Admin]
+      summary: Atualizar artigo
+      description: Roles `creator` ou `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArticleInput" }
+      responses:
+        "200":
+          description: Artigo atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Article" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Admin]
+      summary: Excluir artigo
+      description: Roles `creator` ou `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/articles/{id}/revisions:
+    get:
+      tags: [Admin]
+      summary: Revisões do artigo
+      description: Roles `creator` ou `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Listar usuários
+      description: Role `admin`
+      responses:
+        "200":
+          description: Usuários
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PublicUser" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Admin]
+      summary: Criar usuário
+      description: Role `admin`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserInput" }
+      responses:
+        "201":
+          description: Usuário criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicUser" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/users/{id}:
+    put:
+      tags: [Admin]
+      summary: Atualizar usuário
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminUserUpdateInput" }
+      responses:
+        "200":
+          description: Usuário atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicUser" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/pool-participants:
+    post:
+      tags: [Admin]
+      summary: Criar participante do bolão
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/pool-participants/{id}:
+    put:
+      tags: [Admin]
+      summary: Atualizar participante do bolão
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    delete:
+      tags: [Admin]
+      summary: Excluir participante do bolão
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/pool-settings:
+    put:
+      tags: [Admin]
+      summary: Atualizar bolão
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                poolEnabled: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/power-bi-settings:
+    get:
+      tags: [Admin]
+      summary: Configuração Power BI
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Salvar Power BI
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                url: { type: string }
+                refreshIntervalSeconds: { type: integer }
+                userIds:
+                  type: array
+                  items: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/purchase-settings:
+    get:
+      tags: [Admin]
+      summary: Configuração de compras
+      description: Role `admin`. Inclui `userIds` dos compradores `creator`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Salvar compras
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signatureThresholdCents: { type: integer, minimum: 0 }
+                signatureLabel: { type: string }
+                userIds:
+                  type: array
+                  items: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/forms-settings:
+    get:
+      tags: [Admin]
+      summary: Acessos do módulo Formulários
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Salvar acessos de Formulários
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userIds:
+                  type: array
+                  items: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/sac-settings:
+    get:
+      tags: [Admin]
+      summary: Configuração do SAC
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Salvar acessos e auditor do SAC
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                creatorUserIds:
+                  type: array
+                  items: { type: integer }
+                viewerUserIds:
+                  type: array
+                  items: { type: integer }
+                auditorUserId:
+                  type: integer
+                  nullable: true
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/sac-options:
+    post:
+      tags: [Admin]
+      summary: Criar opção do SAC
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                category: { type: string }
+                label: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/sac-options/{id}:
+    put:
+      tags: [Admin]
+      summary: Atualizar opção do SAC
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/ai-settings:
+    get:
+      tags: [Admin]
+      summary: Configuração do Browninho
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Salvar Browninho
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/ai-settings/usage:
+    get:
+      tags: [Admin]
+      summary: Uso do Browninho
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/ai-settings/test:
+    post:
+      tags: [Admin]
+      summary: Testar conexão do Browninho
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/database-connections:
+    get:
+      tags: [Admin]
+      summary: Conexões externas (DW)
+      description: Role `admin`. Senhas não retornam em claro
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/database-connections/{system}/test:
+    post:
+      tags: [Admin]
+      summary: Testar conexão
+      description: Role `admin`
+      parameters:
+        - { in: path, name: system, required: true, schema: { type: string }, description: "Identificador do sistema (dw)" }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/database-connections/{system}:
+    put:
+      tags: [Admin]
+      summary: Salvar conexão
+      description: Role `admin`
+      parameters:
+        - { in: path, name: system, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-products/planning:
+    get:
+      tags: [Admin]
+      summary: Produtos de produção para planejamento
+      description: Roles `admin` ou `production_manager`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /admin/production-products:
+    get:
+      tags: [Admin]
+      summary: Cadastro de produtos de produção
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Admin]
+      summary: Criar/atualizar um produto de produção
+      description: Roles `admin` ou `production_manager`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Substituir cadastro de produtos
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                products:
+                  type: array
+                  items: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-conversions:
+    get:
+      tags: [Admin]
+      summary: Conversões de produção
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    put:
+      tags: [Admin]
+      summary: Salvar conversões
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                conversions:
+                  type: array
+                  items: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-stores/planning:
+    get:
+      tags: [Admin]
+      summary: Lojas para planejamento
+      description: Roles `admin` ou `production_manager`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /admin/production-stores/sync:
+    post:
+      tags: [Admin]
+      summary: Sincronizar lojas com origem externa
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-stores:
+    get:
+      tags: [Admin]
+      summary: Lojas de produção
+      description: Role `admin`
+      parameters:
+        - { in: query, name: includeInactive, schema: { type: string, enum: ["true", "false"] } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    put:
+      tags: [Admin]
+      summary: Salvar lojas
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-store-routes:
+    put:
+      tags: [Admin]
+      summary: Salvar rotas das lojas
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/suggestions:
+    post:
+      tags: [Admin]
+      summary: Sugerir produção
+      description: Roles `admin` ou `production_manager`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/stocks:
+    post:
+      tags: [Admin]
+      summary: Consultar estoques para planejamento
+      description: Roles `admin` ou `production_manager`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/conversions/apply:
+    post:
+      tags: [Admin]
+      summary: Aplicar conversões
+      description: Roles `admin` ou `production_manager`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning:
+    get:
+      tags: [Admin]
+      summary: Listar planejamentos
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: query, name: startDate, schema: { type: string, format: date } }
+        - { in: query, name: endDate, schema: { type: string, format: date } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Admin]
+      summary: Criar planejamento do dia
+      description: Roles `admin` ou `production_manager`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/{day}:
+    get:
+      tags: [Admin]
+      summary: Planejamento do dia
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: path, name: day, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Admin]
+      summary: Atualizar planejamento do dia
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: path, name: day, required: true, schema: { type: string, format: date } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/{day}/status:
+    patch:
+      tags: [Admin]
+      summary: Alterar status do planejamento
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: path, name: day, required: true, schema: { type: string, format: date } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, example: em_producao }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/{day}/dispatch:
+    put:
+      tags: [Admin]
+      summary: Atualizar item de expedição
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: path, name: day, required: true, schema: { type: string, format: date } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/{day}/dispatch/bulk:
+    put:
+      tags: [Admin]
+      summary: Atualizar expedição em lote
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: path, name: day, required: true, schema: { type: string, format: date } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/production-planning/{day}/finalize:
+    post:
+      tags: [Admin]
+      summary: Finalizar planejamento do dia
+      description: Roles `admin` ou `production_manager`
+      parameters:
+        - { in: path, name: day, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/table-reservation-settings:
+    get:
+      tags: [Admin]
+      summary: Configuração de reservas de mesa
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Admin]
+      summary: Salvar configuração de reservas de mesa
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                creatorUserIds: { type: array, items: { type: integer } }
+                viewerUserIds: { type: array, items: { type: integer } }
+                enabledUnitIds: { type: array, items: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/restaurant-tables:
+    get:
+      tags: [Admin]
+      summary: Mesas do restaurante
+      description: Role `admin`
+      parameters:
+        - { in: query, name: unitId, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Admin]
+      summary: Criar mesa
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                unitId: { type: integer }
+                name: { type: string }
+                capacity: { type: integer }
+                active: { type: boolean }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/restaurant-tables/{id}:
+    put:
+      tags: [Admin]
+      summary: Atualizar mesa
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                unitId: { type: integer }
+                name: { type: string }
+                capacity: { type: integer }
+                active: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /purchases/access:
+    get:
+      tags: [Purchases]
+      summary: Acesso ao módulo Compras
+      description: Autenticado. Sem acesso devolve hasAccess false em vez de 403.
+      responses:
+        "200":
+          description: Flags de acesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hasAccess: { type: boolean }
+                  canManage: { type: boolean }
+
+  /purchases/suppliers:
+    get:
+      tags: [Purchases]
+      summary: Buscar fornecedores na base Everest
+      description: |
+        Consulta `raw.tb_505_compra` (`everest_impostos_db`).
+        Filtros da origem: `at_situacao = 1` e `"Origem" = 'ENTRADA'`.
+        Identidade do fornecedor = CNPJ normalizado de `cpf_cnpj_emitente`.
+      parameters:
+        - { in: query, name: query, schema: { type: string, maxLength: 120 }, description: Nome ou CNPJ }
+      responses:
+        "200":
+          description: Fornecedores
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PurchaseSupplier" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Base de compras indisponível
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /purchases/products:
+    get:
+      tags: [Purchases]
+      summary: Buscar produtos na base Everest
+      parameters:
+        - { in: query, name: supplierId, schema: { type: string }, description: CNPJ do fornecedor (com ou sem máscara) }
+        - { in: query, name: query, schema: { type: string, maxLength: 120 }, description: "Código, descrição ou Item Fornecedor" }
+      responses:
+        "200":
+          description: Produtos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PurchaseProduct" }
+        "503":
+          description: Base de compras indisponível
+
+  /purchases/history/products:
+    get:
+      tags: [Purchases]
+      summary: Histórico recente de compra do produto
+      description: Últimas compras de `Q. Embalagens` / `V. Embalagem` em todos os fornecedores
+      parameters:
+        - { in: query, name: productId, schema: { type: string }, description: Código `Item` }
+        - { in: query, name: limit, schema: { type: integer, default: 2, maximum: 10 } }
+      responses:
+        "200":
+          description: Compras anteriores
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PurchaseHistoryItem" }
+
+  /purchases/orders:
+    get:
+      tags: [Purchases]
+      summary: Listar pedidos de compra
+      parameters:
+        - { in: query, name: month, schema: { type: string, example: "2026-11" }, description: "YYYY-MM, fuso -03:00" }
+        - { in: query, name: number, schema: { type: string } }
+        - { in: query, name: supplierId, schema: { type: string } }
+        - { in: query, name: buyerId, schema: { type: integer } }
+        - { in: query, name: productId, schema: { type: string } }
+        - { in: query, name: status, schema: { type: string, enum: [ACTIVE, CANCELLED] } }
+      responses:
+        "200":
+          description: Pedidos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders:
+                    type: array
+                    items: { $ref: "#/components/schemas/PurchaseOrder" }
+                  totalStored: { type: integer }
+                  buyers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        email: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+    post:
+      tags: [Purchases]
+      summary: Criar pedido de compra
+      description: Número gerado como `PC-YYYYMM-####`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PurchaseOrderInput" }
+      responses:
+        "201":
+          description: Pedido criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PurchaseOrder" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409":
+          description: Não foi possível gerar número único
+
+  /purchases/orders/{id}:
+    get:
+      tags: [Purchases]
+      summary: Detalhe do pedido
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Pedido
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PurchaseOrder" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Purchases]
+      summary: Editar pedido
+      description: Criador do pedido ou admin. Pedido cancelado não edita
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PurchaseOrderInput" }
+      responses:
+        "200":
+          description: Pedido atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PurchaseOrder" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Pedido cancelado }
+
+  /purchases/orders/{id}/history:
+    get:
+      tags: [Purchases]
+      summary: Histórico de edições do pedido
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 8, maximum: 20 } }
+      responses:
+        "200":
+          description: Entradas de edição
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items: { $ref: "#/components/schemas/PurchaseOrderEditHistory" }
+                  pagination: { $ref: "#/components/schemas/Pagination" }
+
+  /purchases/orders/{id}/cancel:
+    patch:
+      tags: [Purchases]
+      summary: Cancelar pedido
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Pedido cancelado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PurchaseOrder" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: Já cancelado }
+
+  /forms/access:
+    get:
+      tags: [Forms]
+      summary: Acesso ao módulo Formulários
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/capabilities:
+    get:
+      tags: [Forms]
+      summary: Capacidades do usuário
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/available-models:
+    get:
+      tags: [Forms]
+      summary: Modelos disponíveis para preenchimento
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /forms/observer-candidates:
+    get:
+      tags: [Forms]
+      summary: Candidatos a observador
+      parameters:
+        - { in: query, name: search, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /forms/stores:
+    get:
+      tags: [Forms]
+      summary: Lojas elegíveis
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /forms/approvals:
+    get:
+      tags: [Forms]
+      summary: Fila de aprovações
+      parameters:
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        "200": { $ref: "#/components/responses/Paged" }
+
+  /forms/photos/{photoId}:
+    get:
+      tags: [Forms]
+      summary: Baixar foto protegida
+      parameters:
+        - { in: path, name: photoId, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Binário da imagem }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /forms/models:
+    get:
+      tags: [Forms]
+      summary: Listar modelos
+      description: Role `admin`
+      parameters:
+        - { in: query, name: search, schema: { type: string } }
+        - { in: query, name: active, schema: { type: string, enum: ["true", "false"] } }
+        - { in: query, name: page, schema: { type: integer } }
+        - { in: query, name: pageSize, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Paged" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Forms]
+      summary: Criar modelo
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/models/{id}:
+    get:
+      tags: [Forms]
+      summary: Detalhe do modelo
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [Forms]
+      summary: Atualizar modelo
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions:
+    get:
+      tags: [Forms]
+      summary: Listar preenchimentos
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [mine, observing], default: mine } }
+        - { in: query, name: status, schema: { type: string, enum: [DRAFT, PENDING_APPROVAL, COMPLETED, APPROVED, REJECTED] } }
+        - { in: query, name: modelId, schema: { type: integer } }
+        - { in: query, name: page, schema: { type: integer } }
+        - { in: query, name: pageSize, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Paged" }
+    post:
+      tags: [Forms]
+      summary: Iniciar preenchimento
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [modelId]
+              properties:
+                modelId: { type: integer }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}:
+    get:
+      tags: [Forms]
+      summary: Detalhe do preenchimento
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    delete:
+      tags: [Forms]
+      summary: Excluir rascunho
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/export:
+    post:
+      tags: [Forms]
+      summary: Exportar PDF
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: PDF }
+
+  /forms/submissions/{id}/observer:
+    patch:
+      tags: [Forms]
+      summary: Definir observador
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/store:
+    patch:
+      tags: [Forms]
+      summary: Definir loja
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/answers/{answerId}:
+    patch:
+      tags: [Forms]
+      summary: Salvar resposta
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { in: path, name: answerId, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/answers/{answerId}/subanswers/{subAnswerId}:
+    patch:
+      tags: [Forms]
+      summary: Salvar subresposta
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { in: path, name: answerId, required: true, schema: { type: integer } }
+        - { in: path, name: subAnswerId, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/answers/{answerId}/observation:
+    patch:
+      tags: [Forms]
+      summary: Salvar observação
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { in: path, name: answerId, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/answers/{answerId}/photo:
+    post:
+      tags: [Forms]
+      summary: Enviar foto da resposta
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { in: path, name: answerId, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                photo: { type: string, format: binary }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/finalize:
+    post:
+      tags: [Forms]
+      summary: Finalizar preenchimento
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/approve:
+    post:
+      tags: [Forms]
+      summary: Aprovar preenchimento
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /forms/submissions/{id}/reject:
+    post:
+      tags: [Forms]
+      summary: Reprovar preenchimento
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/access:
+    get:
+      tags: [SAC]
+      summary: Capacidades de acesso ao SAC
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/my-store/complaints:
+    get:
+      tags: [SAC]
+      summary: Reclamações da loja do usuário
+      description: Role `store` com loja vinculada
+      parameters:
+        - { in: query, name: dateFrom, schema: { type: string, format: date } }
+        - { in: query, name: dateTo, schema: { type: string, format: date } }
+        - { in: query, name: complaintTypeId, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /sac/my-store/complaints/{id}:
+    get:
+      tags: [SAC]
+      summary: Reclamação da loja
+      description: Role `store`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/capabilities:
+    get:
+      tags: [SAC]
+      summary: Capacidades SAC
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/options:
+    get:
+      tags: [SAC]
+      summary: Opções cadastrais do SAC
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/complaints:
+    get:
+      tags: [SAC]
+      summary: Listar reclamações
+      parameters:
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 50, maximum: 100 } }
+        - { in: query, name: problemTypeId, schema: { type: integer } }
+        - { in: query, name: locationId, schema: { type: integer } }
+        - { in: query, name: purchaseStoreId, schema: { type: integer } }
+        - { in: query, name: suggestedOriginStoreId, schema: { type: integer } }
+        - { in: query, name: occurrenceStatusId, schema: { type: integer } }
+        - { in: query, name: complaintTypeId, schema: { type: integer } }
+        - { in: query, name: offenderStoreId, schema: { type: string } }
+        - { in: query, name: workflowStatus, schema: { type: string } }
+        - { in: query, name: customerName, schema: { type: string } }
+        - { in: query, name: complaintText, schema: { type: string } }
+        - { in: query, name: actionTaken, schema: { type: string } }
+        - { in: query, name: treatmentOwner, schema: { type: string } }
+        - { in: query, name: observation, schema: { type: string } }
+        - { in: query, name: resolution, schema: { type: string } }
+        - { in: query, name: dateFrom, schema: { type: string, format: date } }
+        - { in: query, name: dateTo, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Página de reclamações
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/GenericObject" } }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  total: { type: integer }
+                  totalPages: { type: integer }
+                  pendingCount: { type: integer }
+    post:
+      tags: [SAC]
+      summary: Criar reclamação
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/complaints/{id}:
+    get:
+      tags: [SAC]
+      summary: Detalhe da reclamação
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [SAC]
+      summary: Atualizar reclamação
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    delete:
+      tags: [SAC]
+      summary: Excluir rascunho ou pendente
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/complaints/{id}/audit-navigation:
+    get:
+      tags: [SAC]
+      summary: Fila de auditoria a partir da reclamação
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/complaints/{id}/submit:
+    post:
+      tags: [SAC]
+      summary: Enviar reclamação para auditoria
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/complaints/{id}/return:
+    post:
+      tags: [SAC]
+      summary: Devolver reclamação
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /sac/complaints/{id}/audit:
+    post:
+      tags: [SAC]
+      summary: Auditar reclamação
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                offenderStoreId: { type: integer, nullable: true }
+                noResponsibleStore: { type: boolean }
+                reason: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /stock-counts/stores:
+    get:
+      tags: [StockCounts]
+      summary: Lojas disponíveis para contagem
+      description: Roles `store`, `admin` ou `production_manager`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /stock-counts:
+    get:
+      tags: [StockCounts]
+      summary: Listar contagens
+      description: Loja vê só a própria unidade
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [StockCounts]
+      summary: Criar contagem
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                storeId: { type: integer, description: Obrigatório para admin/production_manager }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /stock-counts/{id}:
+    get:
+      tags: [StockCounts]
+      summary: Detalhe da contagem
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /stock-counts/{id}/items/{itemId}:
+    patch:
+      tags: [StockCounts]
+      summary: Atualizar quantidade do item
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - { in: path, name: itemId, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quantity: { type: string, description: "Zero ou positivo, até 4 casas" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /stock-counts/{id}/finalize:
+    post:
+      tags: [StockCounts]
+      summary: Finalizar contagem
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /reservations/resource-types:
+    get:
+      tags: [Reservations]
+      summary: Tipos de recurso
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /reservations/resources:
+    get:
+      tags: [Reservations]
+      summary: Recursos
+      parameters:
+        - { in: query, name: typeId, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /reservations/availability:
+    get:
+      tags: [Reservations]
+      summary: Disponibilidade
+      parameters:
+        - { in: query, name: typeId, required: true, schema: { type: integer } }
+        - { in: query, name: startDate, schema: { type: string, format: date }, description: Modo PERIOD }
+        - { in: query, name: endDate, schema: { type: string, format: date }, description: Modo PERIOD }
+        - { in: query, name: startAt, schema: { type: string, format: date-time }, description: "Modo horário, offset Fortaleza" }
+        - { in: query, name: endAt, schema: { type: string, format: date-time } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /reservations/mine:
+    get:
+      tags: [Reservations]
+      summary: Minhas reservas
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /reservations:
+    get:
+      tags: [Reservations]
+      summary: Calendário de reservas e bloqueios
+      parameters:
+        - { in: query, name: startAt, required: true, schema: { type: string, format: date-time } }
+        - { in: query, name: endAt, required: true, schema: { type: string, format: date-time }, description: Máximo 42 dias }
+        - { in: query, name: typeId, schema: { type: integer } }
+        - { in: query, name: resourceId, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Reservations]
+      summary: Criar reserva
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, purpose]
+              properties:
+                resourceId: { type: integer }
+                purpose: { type: string, maxLength: 500 }
+                startDate: { type: string, format: date }
+                endDate: { type: string, format: date }
+                startAt: { type: string, format: date-time }
+                endAt: { type: string, format: date-time }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+        "409": { description: Conflito de horário }
+
+  /reservations/{id}/cancel:
+    patch:
+      tags: [Reservations]
+      summary: Cancelar minha reserva
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations/resource-types:
+    get:
+      tags: [Reservations]
+      summary: Tipos (admin)
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Reservations]
+      summary: Criar tipo
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations/resource-types/{id}:
+    put:
+      tags: [Reservations]
+      summary: Atualizar tipo
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations/resources:
+    get:
+      tags: [Reservations]
+      summary: Recursos (admin)
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Reservations]
+      summary: Criar recurso
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations/resources/{id}:
+    put:
+      tags: [Reservations]
+      summary: Atualizar recurso
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations/blocks:
+    get:
+      tags: [Reservations]
+      summary: Bloqueios
+      description: Role `admin`
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Reservations]
+      summary: Criar bloqueio
+      description: Role `admin`
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, reason]
+              properties:
+                resourceId: { type: integer }
+                reason: { type: string, maxLength: 500 }
+                startDate: { type: string, format: date }
+                endDate: { type: string, format: date }
+                startAt: { type: string, format: date-time }
+                endAt: { type: string, format: date-time }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations/blocks/{id}/cancel:
+    patch:
+      tags: [Reservations]
+      summary: Cancelar bloqueio
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /admin/reservations:
+    get:
+      tags: [Reservations]
+      summary: Todas as reservas
+      description: Role `admin`
+      parameters:
+        - { in: query, name: page, schema: { type: integer } }
+        - { in: query, name: pageSize, schema: { type: integer } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: resourceId, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/Paged" }
+
+  /admin/reservations/{id}/cancel:
+    patch:
+      tags: [Reservations]
+      summary: Cancelar reserva (admin)
+      description: Role `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /table-reservations/access:
+    get:
+      tags: [TableReservations]
+      summary: Acesso ao módulo
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /table-reservations/capabilities:
+    get:
+      tags: [TableReservations]
+      summary: Capacidades
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /table-reservations/units:
+    get:
+      tags: [TableReservations]
+      summary: Unidades habilitadas
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /table-reservations/tables:
+    get:
+      tags: [TableReservations]
+      summary: Mesas da unidade
+      parameters:
+        - { in: query, name: unitId, schema: { type: integer } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /table-reservations:
+    get:
+      tags: [TableReservations]
+      summary: Reservas do dia
+      parameters:
+        - { in: query, name: unitId, required: true, schema: { type: integer } }
+        - { in: query, name: date, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    post:
+      tags: [TableReservations]
+      summary: Criar reserva de mesa
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [unitId, customerName, customerEmail, customerPhone]
+              properties:
+                unitId: { type: integer }
+                customerName: { type: string }
+                customerEmail: { type: string }
+                customerPhone: { type: string }
+                peopleCount: { type: integer }
+                reservationAt: { type: string }
+                notes: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /table-reservations/{id}:
+    get:
+      tags: [TableReservations]
+      summary: Detalhe
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    put:
+      tags: [TableReservations]
+      summary: Atualizar reserva
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    delete:
+      tags: [TableReservations]
+      summary: Excluir reserva
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /table-reservations/{id}/check-in:
+    post:
+      tags: [TableReservations]
+      summary: Check-in
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tableIds:
+                  type: array
+                  items: { type: integer }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /events/users:
+    get:
+      tags: [Events]
+      summary: Buscar usuários para participantes
+      description: Roles `creator` ou `admin`
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /events:
+    get:
+      tags: [Events]
+      summary: Eventos do período
+      parameters:
+        - { in: query, name: from, required: true, schema: { type: string, format: date } }
+        - { in: query, name: to, required: true, schema: { type: string, format: date } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+    post:
+      tags: [Events]
+      summary: Criar evento
+      description: Roles `creator` ou `admin`
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+  /events/{id}:
+    put:
+      tags: [Events]
+      summary: Atualizar evento
+      description: Roles `creator` ou `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenericObject" }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    delete:
+      tags: [Events]
+      summary: Excluir evento
+      description: Roles `creator` ou `admin`
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: Notificações do usuário
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, default: 10, maximum: 50 } }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Marcar todas como lidas
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Marcar uma como lida
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /ai/config:
+    get:
+      tags: [AI]
+      summary: Configuração pública do Browninho
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /ai/conversations:
+    get:
+      tags: [AI]
+      summary: Conversas do usuário
+      responses:
+        "200": { $ref: "#/components/responses/JsonArray" }
+
+  /ai/conversations/{id}:
+    patch:
+      tags: [AI]
+      summary: Renomear conversa
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+    delete:
+      tags: [AI]
+      summary: Excluir conversa
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { $ref: "#/components/responses/JsonObject" }
+
+  /ai/attachments/{id}/content:
+    get:
+      tags: [AI]
+      summary: Conteúdo de anexo gerado
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200": { description: Binário }
+
+  /ai/messages:
+    post:
+      tags: [AI]
+      summary: Enviar mensagem ao Browninho
+      description: Multipart, até 6 arquivos de 10 MB
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                conversationId: { type: integer }
+                content: { type: string }
+                files:
+                  type: array
+                  items: { type: string, format: binary }
+      responses:
+        "201": { $ref: "#/components/responses/JsonObject" }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: auth
+      description: JWT emitido em POST /auth/login
+
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: integer }
+
+  responses:
+    BadRequest:
+      description: Dados inválidos
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Não autenticado, sessão inválida ou credenciais incorretas
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Sem permissão
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Recurso não encontrado ou rota inexistente
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    JsonObject:
+      description: Objeto JSON
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/GenericObject" }
+    JsonArray:
+      description: Lista JSON
+      content:
+        application/json:
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/GenericObject" }
+    Paged:
+      description: Resultado paginado
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              items:
+                type: array
+                items: { $ref: "#/components/schemas/GenericObject" }
+              page: { type: integer }
+              pageSize: { type: integer }
+              total: { type: integer }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    GenericObject:
+      type: object
+      additionalProperties: true
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+        hasPrevious: { type: boolean }
+        hasNext: { type: boolean }
+    PublicUser:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        role:
+          type: string
+          enum: [reader, creator, store, production_manager, admin]
+        productionStoreId: { type: integer, nullable: true }
+        productionStore:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer }
+            displayName: { type: string }
+            active: { type: boolean }
+        photoUrl: { type: string }
+        active: { type: boolean }
+    CreateUserInput:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string }
+        email: { type: string }
+        password: { type: string, minLength: 6 }
+        role:
+          type: string
+          enum: [reader, creator, store, production_manager, admin]
+          default: reader
+        photoUrl: { type: string }
+        productionStoreId: { type: integer, description: Obrigatório quando role = store }
+    AdminUserUpdateInput:
+      type: object
+      properties:
+        name: { type: string }
+        email: { type: string }
+        password: { type: string }
+        role: { type: string }
+        photoUrl: { type: string }
+        active: { type: boolean }
+        productionStoreId: { type: integer }
+    Article:
+      type: object
+      additionalProperties: true
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        slug: { type: string }
+        summary: { type: string }
+        category: { type: string }
+        content: { type: string }
+        status: { type: string, enum: [draft, published] }
+        sortOrder: { type: integer }
+        author: { type: string }
+    ArticleInput:
+      type: object
+      required: [title, slug, category, content]
+      properties:
+        title: { type: string, maxLength: 160 }
+        slug: { type: string, description: "minúsculas, números e hífens" }
+        summary: { type: string, maxLength: 280 }
+        category: { type: string, maxLength: 80 }
+        content: { type: string }
+        status: { type: string, enum: [draft, published], default: draft }
+        sortOrder: { type: integer, minimum: 0, maximum: 9999 }
+    PurchaseSupplier:
+      type: object
+      properties:
+        id: { type: string, description: CNPJ só dígitos }
+        everestId: { type: string }
+        source: { type: string, enum: [EVEREST] }
+        name: { type: string, description: Razão Emitente }
+        legalName: { type: string }
+        cnpj: { type: string, example: "09.317.318/0001-75" }
+    PurchaseProduct:
+      type: object
+      properties:
+        id: { type: string, description: Campo Item }
+        everestId: { type: string }
+        supplierId: { type: string }
+        productSource: { type: string, enum: [EVEREST] }
+        code: { type: string }
+        description: { type: string }
+        supplierCode: { type: string, description: Item Fornecedor }
+        unit:
+          type: object
+          properties:
+            id: { type: string }
+            everestId: { type: string }
+            code: { type: string, description: UM }
+            label: { type: string, description: Embalagem }
+    PurchaseHistoryItem:
+      type: object
+      properties:
+        orderId: { type: string, description: id_espelho }
+        orderNumber: { type: string, example: "NF 1234" }
+        createdAt: { type: string }
+        supplier:
+          type: object
+          properties:
+            name: { type: string }
+            cnpj: { type: string }
+        quantity: { type: string }
+        supplierUnit: { type: object, additionalProperties: true }
+        unitPriceCents: { type: integer }
+    PurchaseOrderInput:
+      type: object
+      required: [supplier, items, paymentMethod]
+      properties:
+        paid: { type: boolean }
+        paymentMethod: { type: string, enum: [BOLETO, PIX, CARTAO] }
+        paymentNote: { type: string, maxLength: 240 }
+        supplier:
+          type: object
+          properties:
+            source: { type: string, enum: [EVEREST, MANUAL_CNPJ] }
+            id: { type: string }
+            everestId: { type: string }
+            name: { type: string }
+            legalName: { type: string }
+            cnpj: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [productId, description, quantity, unitPriceCents, supplierUnit]
+            properties:
+              productId: { type: string }
+              productSource: { type: string, enum: [EVEREST, MANUAL] }
+              everestProductId: { type: string }
+              code: { type: string, description: Obrigatório para produto Everest }
+              description: { type: string, maxLength: 240 }
+              quantity: { type: string, description: "maior que zero, até 4 casas decimais" }
+              unitPriceCents: { type: integer, minimum: 1 }
+              supplierUnit:
+                type: object
+                required: [id, label]
+                properties:
+                  id: { type: string }
+                  everestId: { type: string }
+                  code: { type: string }
+                  label: { type: string, maxLength: 120 }
+        additions:
+          type: array
+          items:
+            type: object
+            properties:
+              description: { type: string, maxLength: 160 }
+              amountCents: { type: integer, minimum: 1 }
+    PurchaseOrder:
+      type: object
+      properties:
+        id: { type: string }
+        number: { type: string, example: PC-202611-0002 }
+        status: { type: string, enum: [ACTIVE, CANCELLED] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        buyer:
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+            email: { type: string }
+        cancelledBy:
+          type: object
+          nullable: true
+          additionalProperties: true
+        supplier:
+          type: object
+          properties:
+            id: { type: string }
+            source: { type: string }
+            everestId: { type: string }
+            name: { type: string }
+            legalName: { type: string }
+            cnpj: { type: string }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/GenericObject" }
+        additions:
+          type: array
+          items: { $ref: "#/components/schemas/GenericObject" }
+        paid: { type: boolean }
+        paymentMethod: { type: string }
+        paymentNote: { type: string }
+        signatureRequirement:
+          type: object
+          nullable: true
+          properties:
+            label: { type: string }
+            thresholdCents: { type: integer }
+        productSubtotalCents: { type: integer }
+        additionsTotalCents: { type: integer }
+        totalCents: { type: integer }
+    PurchaseOrderEditHistory:
+      type: object
+      properties:
+        id: { type: string }
+        createdAt: { type: string, format: date-time }
+        actor: { type: object, additionalProperties: true }
+        summary:
+          type: array
+          items: { type: string }
+        changes:
+          type: array
+          items: { type: object, additionalProperties: true }
+
+security:
+  - cookieAuth: []

@@ -905,3 +905,46 @@ model FormAnswerPhoto {
   updatedAt  DateTime   @updatedAt
   answer     FormAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
 }
+
+model WorkshopProduct {
+  id                Int                   @id @default(autoincrement())
+  name              String
+  baseEverestItemId String?
+  baseEverestCode   String?
+  baseName          String?
+  yieldQuantity     Decimal               @default(1)
+  yieldUnit         String                @default("UN")
+  targetPriceCents  Int?
+  costsUpdatedAt    DateTime?
+  duplicatedFromId  Int?
+  createdById       Int?
+  createdByName     String                @default("")
+  updatedById       Int?
+  updatedByName     String                @default("")
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  items             WorkshopProductItem[]
+
+  @@index([updatedAt])
+  @@index([name])
+}
+
+model WorkshopProductItem {
+  id                   Int             @id @default(autoincrement())
+  workshopProductId    Int
+  position             Int
+  everestItemId        String
+  everestCode          String
+  description          String
+  unit                 String
+  componentType        String          @default("INSUMO")
+  everestComponentType Int?
+  quantity             Decimal
+  utilizationPercent   Decimal         @default(100)
+  unitCost             Decimal?
+  costSource           String?
+  activeSnapshot       Boolean         @default(true)
+  workshopProduct      WorkshopProduct @relation(fields: [workshopProductId], references: [id], onDelete: Cascade)
+
+  @@index([workshopProductId, position])
+}

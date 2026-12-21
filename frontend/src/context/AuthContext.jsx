@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import api, { setUnauthorizedHandler } from "../services/api";
 
 const AuthContext = createContext(null);
@@ -22,7 +21,6 @@ function isSameUser(current, next) {
 }
 
 export function AuthProvider({ children }) {
-  const navigate = useNavigate();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -49,9 +47,9 @@ export function AuthProvider({ children }) {
       sessionStorage.setItem(AUTH_MESSAGE_KEY, message);
     }
     if (window.location.pathname !== "/login") {
-      navigate("/login", { replace: true });
+      window.location.replace("/login");
     }
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(() => endSession());

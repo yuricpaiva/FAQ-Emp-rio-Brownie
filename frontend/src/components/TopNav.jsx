@@ -29,6 +29,9 @@ import NotificationBell from "./NotificationBell";
 import AccessibleDialog from "./AccessibleDialog";
 import { getPurchaseAccess } from "../services/purchaseOrderService";
 import { PROFILE_MENU, buildNavigation, nextOpenMenu, sectionForPath } from "../navigation/model";
+import { useTabs } from "../context/TabsContext";
+import { splitPath } from "../navigation/tabs";
+import SystemSearch from "./SystemSearch";
 
 const MOBILE_QUERY = "(max-width: 720px)";
 const ICONS = {
@@ -60,7 +63,9 @@ function ItemIcon({ icon }) {
 function TopNav() {
   const navigate = useNavigate();
   const location = useLocation();
+  const tabs = useTabs();
   const { user, logout, updateUser, endSession, hasRole } = useAuth();
+  const currentPath = tabs?.enabled ? splitPath(tabs.activePath).pathname : location.pathname;
   const rootRef = useRef(null);
   const menuButtonRef = useRef(null);
   const sheetRef = useRef(null);
@@ -82,7 +87,7 @@ function TopNav() {
   const [formPhoto, setFormPhoto] = useState(null);
   const [message, setMessage] = useState("");
 
-  useEffect(() => { setOpenMenu(null); }, [location.pathname]);
+  useEffect(() => { setOpenMenu(null); }, [currentPath]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(MOBILE_QUERY);
@@ -168,8 +173,14 @@ function TopNav() {
       pool: poolEnabled,
     },
   }), [hasRole, categories, powerBiAccess, formsAccess, purchasesAccess, sacAccess, tableReservationsAccess, poolEnabled]);
-  const currentSection = sectionForPath(location.pathname);
+  const currentSection = sectionForPath(currentPath);
   const closeMenus = () => setOpenMenu(null);
+  const openDestination = (to, event) => {
+    if (!tabs?.enabled) return;
+    event.preventDefault();
+    closeMenus();
+    tabs.openModule(to);
+  };
   const toggleMenu = (menuId) => {
     setDismissBell((value) => value + 1);
     setOpenMenu((current) => nextOpenMenu(current, menuId));
@@ -205,26 +216,47 @@ function TopNav() {
     : <span className="topnav__avatar topnav__avatar--fallback" aria-hidden="true">{initials}</span>;
 
   const renderItems = (items) => items.map((entry) => (
-    <NavLink key={entry.id} to={entry.to} className={({ isActive }) => `topnav__option${isActive ? " is-on" : ""}`} onClick={closeMenus}>
-      <ItemIcon icon={entry.icon} />
-      <span>{entry.label}</span>
-    </NavLink>
+    tabs?.enabled ? (
+      <a
+        key={entry.id}
+        href={entry.to}
+        className={`topnav__option${currentPath === entry.to || currentPath.startsWith(`${entry.to}/`) ? " is-on" : ""}`}
+        onClick={(event) => openDestination(entry.to, event)}
+      >
+        <ItemIcon icon={entry.icon} />
+        <span>{entry.label}</span>
+      </a>
+    ) : (
+      <NavLink key={entry.id} to={entry.to} className={({ isActive }) => `topnav__option${isActive ? " is-on" : ""}`} onClick={closeMenus}>
+        <ItemIcon icon={entry.icon} />
+        <span>{entry.label}</span>
+      </NavLink>
+    )
   ));
 
   return (
     <>
       <header ref={rootRef} className="topnav">
         <div className="topnav__bar">
-          <Link to="/" className="topnav__brand" onClick={closeMenus}>
-            <span>EMPÓRIO BROWNIE</span>
+          <Link to="/" className="topnav__brand" onClick={(event) => (tabs?.enabled ? openDestination("/", event) : closeMenus())}>
             <strong>FAQ</strong>
           </Link>
           <nav className="topnav__links" aria-label="Navegação principal">
             {navigation.primary.map((entry) => (
-              <NavLink key={entry.id} to={entry.to} end={entry.to === "/"} className={({ isActive }) => `topnav__link${isActive ? " is-current" : ""}`} onClick={closeMenus}>
-                <ItemIcon icon={entry.icon} />
-                <span>{entry.label}</span>
-              </NavLink>
+              tabs?.enabled ? (
+                <a
+                  key={entry.id}
+                  href={entry.to}
+                  className={`topnav__link${(entry.to === "/" ? currentPath === "/" : currentPath === entry.to || currentPath.startsWith(`${entry.to}/`)) ? " is-current" : ""}`}
+                  onClick={(event) => openDestination(entry.to, event)}
+                >
+                  <span>{entry.label}</span>
+                </a>
+              ) : (
+                <NavLink key={entry.id} to={entry.to} end={entry.to === "/"} className={({ isActive }) => `topnav__link${isActive ? " is-current" : ""}`} onClick={closeMenus}>
+                  <span>{entry.label}</span>
+                </NavLink>
+              )
             ))}
             {navigation.groups.map((group) => {
               const open = openMenu === group.id;
@@ -250,11 +282,26 @@ function TopNav() {
             })}
           </nav>
           <div className="topnav__tools">
+            <SystemSearch
+              navigation={navigation}
+              hasRole={hasRole}
+              access={{
+                powerBi: powerBiAccess,
+                forms: formsAccess,
+                purchases: purchasesAccess,
+                sac: sacAccess,
+                tableReservations: tableReservationsAccess,
+                pool: poolEnabled,
+              }}
+            />
             <NotificationBell onOpenChange={onBellOpen} dismissSignal={dismissBell} />
             <div className="topnav__account">
               <button type="button" className="topnav__account-button" aria-expanded={openMenu === "profile"} aria-haspopup="menu" aria-label={`Menu de ${user?.name || "usuário"}`} onClick={() => toggleMenu("profile")}>
                 {avatar}
-                <span className="topnav__name">{user?.name}</span>
+                <span className="topnav__identity">
+                  <small>Bem-vindo</small>
+                  <span className="topnav__name">{user?.name}</span>
+                </span>
               </button>
               {openMenu === "profile" && (
                 <div className="topnav__menu topnav__menu--account" role="menu">
