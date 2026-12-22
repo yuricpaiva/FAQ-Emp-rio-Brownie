@@ -95,5 +95,6 @@ export function isFullPagePath(pathname) {
 }
 
 export function isWidePagePath(pathname) {
-  return String(pathname || "").startsWith("/pcp-eb");
+  const path = String(pathname || "");
+  return path.startsWith("/pcp-eb") || path === "/compras" || path.startsWith("/compras/");
 }

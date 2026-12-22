@@ -128,7 +128,7 @@
   height: calc(100dvh - 94px);
 }
 
-@media (max-width: 720px) {
+@media screen and (max-width: 720px) {
   .workspace-tabs,
   .workspace-panes {
     display: none;

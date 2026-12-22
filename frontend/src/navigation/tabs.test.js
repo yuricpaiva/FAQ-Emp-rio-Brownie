@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { articleSlugFromPath, moveTabToIndex, reorderTabs, tabFromPath, tabInsertIndex } from "./tabs";
+import { articleSlugFromPath, isWidePagePath, moveTabToIndex, reorderTabs, tabFromPath, tabInsertIndex } from "./tabs";
 
 describe("tabFromPath", () => {
   it("agrupa as telas de compras na mesma aba", () => {
@@ -21,6 +21,16 @@ describe("tabFromPath", () => {
     expect(tabFromPath("/").id).toBe("inicio");
     expect(tabFromPath("/power-bi").id).toBe("power-bi");
     expect(tabFromPath("/pcp-eb/oficina/3").id).toBe("pcp");
+  });
+});
+
+describe("isWidePagePath", () => {
+  it("usa a largura ampla nas telas de compras e do PCP", () => {
+    expect(isWidePagePath("/compras/pedidos")).toBe(true);
+    expect(isWidePagePath("/compras/pedidos/novo")).toBe(true);
+    expect(isWidePagePath("/compras/pedidos/12/conferencia")).toBe(true);
+    expect(isWidePagePath("/pcp-eb/oficina/3")).toBe(true);
+    expect(isWidePagePath("/")).toBe(false);
   });
 });
 

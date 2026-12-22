@@ -13,6 +13,7 @@ import { TabsProvider, useTabs } from "./context/TabsContext";
 import { useAuth } from "./context/AuthContext";
 import { PURCHASE_ALLOWED_ROLES } from "./constants/purchaseAccess";
 import { isFullPagePath, isWidePagePath, splitPath } from "./navigation/tabs";
+import { MOBILE_WIDTH_QUERY, isMobileScreen, nextMobileLayout } from "./navigation/viewport";
 
 const Home = lazy(() => import("./pages/Home"));
 const Category = lazy(() => import("./pages/Category"));
@@ -168,8 +169,6 @@ function AppRoutes({ includeLogin = true }) {
   );
 }
 
-const MOBILE_QUERY = "(max-width: 720px)";
-
 function contentClasses(pathname) {
   const isFullPage = isFullPagePath(pathname);
   const isWidePage = isWidePagePath(pathname);
@@ -249,13 +248,17 @@ function MobileShell() {
 
 function App() {
   const { user, loading } = useAuth();
-  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  const [isMobile, setIsMobile] = useState(() => isMobileScreen());
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia(MOBILE_QUERY);
-    const syncMobile = (event) => setIsMobile(event.matches);
+    const mediaQuery = window.matchMedia(MOBILE_WIDTH_QUERY);
+    const syncMobile = () => setIsMobile((current) => nextMobileLayout(current));
     mediaQuery.addEventListener("change", syncMobile);
-    return () => mediaQuery.removeEventListener("change", syncMobile);
+    window.addEventListener("afterprint", syncMobile);
+    return () => {
+      mediaQuery.removeEventListener("change", syncMobile);
+      window.removeEventListener("afterprint", syncMobile);
+    };
   }, []);
 
   let content;

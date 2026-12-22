@@ -31,9 +31,8 @@ import { getPurchaseAccess } from "../services/purchaseOrderService";
 import { PROFILE_MENU, buildNavigation, nextOpenMenu, sectionForPath } from "../navigation/model";
 import { useTabs } from "../context/TabsContext";
 import { splitPath } from "../navigation/tabs";
+import { MOBILE_WIDTH_QUERY, isMobileScreen, nextMobileLayout } from "../navigation/viewport";
 import SystemSearch from "./SystemSearch";
-
-const MOBILE_QUERY = "(max-width: 720px)";
 const ICONS = {
   home: Home,
   "book-open": BookOpen,
@@ -70,7 +69,7 @@ function TopNav() {
   const menuButtonRef = useRef(null);
   const sheetRef = useRef(null);
   const wasMobileOpen = useRef(false);
-  const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
+  const [isMobile, setIsMobile] = useState(() => isMobileScreen());
   const [openMenu, setOpenMenu] = useState(null);
   const [dismissBell, setDismissBell] = useState(0);
   const [categories, setCategories] = useState([]);
@@ -90,13 +89,20 @@ function TopNav() {
   useEffect(() => { setOpenMenu(null); }, [currentPath]);
 
   useEffect(() => {
-    const mediaQuery = window.matchMedia(MOBILE_QUERY);
-    const syncMobile = (event) => {
-      setIsMobile(event.matches);
-      setOpenMenu(null);
+    const mediaQuery = window.matchMedia(MOBILE_WIDTH_QUERY);
+    const syncMobile = () => {
+      setIsMobile((current) => {
+        const next = nextMobileLayout(current);
+        if (next !== current) setOpenMenu(null);
+        return next;
+      });
     };
     mediaQuery.addEventListener("change", syncMobile);
-    return () => mediaQuery.removeEventListener("change", syncMobile);
+    window.addEventListener("afterprint", syncMobile);
+    return () => {
+      mediaQuery.removeEventListener("change", syncMobile);
+      window.removeEventListener("afterprint", syncMobile);
+    };
   }, []);
 
   useEffect(() => {
