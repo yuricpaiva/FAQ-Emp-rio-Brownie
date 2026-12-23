@@ -9,6 +9,12 @@
   color: var(--text);
 }
 
+.app-shell--tabs .app-shell__content--wide:has(.workspace-pane.is-active .purchase-page),
+.app-shell--tabs .app-shell__content--wide:has(.workspace-pane.is-active .purchase-receipt-page) {
+  overflow: auto;
+  scrollbar-color: #a97a61 #f2e7de;
+}
+
 .purchase-page--detail {
   position: relative;
 }
@@ -479,7 +485,12 @@
 .purchase-list > header h2 { font-size: 1.05rem; }
 .purchase-list > header p,
 .purchase-section-heading p { margin: .2rem 0 0; color: var(--text-soft); font-size: .76rem; }
-.purchase-table-wrap { min-width: 0; overflow-x: auto; }
+.purchase-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-color: #a97a61 #f2e7de;
+  scrollbar-width: thin;
+}
 .purchase-table { width: 100%; min-width: 920px; border-collapse: collapse; color: var(--text); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .purchase-table th { padding: .72rem .85rem; border-bottom: 1px solid rgba(107,70,52,.2); background: #eee5dd; color: #5b3f34; font-size: .68rem; font-weight: 850; letter-spacing: .025em; text-align: left; text-transform: uppercase; }
 .purchase-table td { padding: .78rem .85rem; border-bottom: 1px solid var(--purchase-row-border); vertical-align: middle; }
